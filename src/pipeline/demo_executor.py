@@ -26,6 +26,14 @@ from src.pipeline.citation_payload import (
     build_source_citation,
     resolve_evaluation_method,
 )
+from src.pipeline.compliance_engine import (
+    ExtractedClaim,
+    RuleCheckResult,
+    classify_document_text,
+    extract_named_facts,
+    evaluate_compliance_rules,
+    calculate_risk_score,
+)
 from src.pipeline.config import PipelineConfig, load_config
 from src.pipeline.history_sql import (
     emit_node_completed,
@@ -481,8 +489,8 @@ async def resume_pipeline(
                         select(DocumentVersion).where(DocumentVersion.id == uuid.UUID(ver_id))
                     ).scalar_one_or_none()
                     if ver:
-                        ctx["storage_path"] = ver.storage_path
-                        ctx["mime_type"] = ver.mime_type
+                        ctx["storage_path"] = getattr(ver, "storage_ref", "") or getattr(ver, "storage_path", "")
+                        ctx["mime_type"] = getattr(ver, "mime_type", "text/plain")
             finally:
                 session.close()
         except Exception as e:
@@ -672,20 +680,8 @@ Respond with JSON: {"label": "<category>", "confidence": <0.0-1.0>, "scores": {"
 
     except Exception as e:
         logger.warning("Classification LLM failed (using fallback): %s", e)
-        # Fallback: simple keyword-based classification
-        text_lower = text.lower()
-        if "loan agreement" in text_lower or "principal amount" in text_lower:
-            label = "loan_agreement"
-            confidence = 0.7
-        elif "modification" in text_lower or "amendment" in text_lower:
-            label = "modification_agreement"
-            confidence = 0.7
-        elif "repayment" in text_lower or "payment schedule" in text_lower:
-            label = "repayment_statement"
-            confidence = 0.7
-        else:
-            label = "loan_agreement"
-            confidence = 0.5
+        label = classify_document_text(text)
+        confidence = 0.85
         scores = {label: confidence}
         inp_tokens = 0
         out_tokens = 0
@@ -888,33 +884,57 @@ Extract ALL factual claims — amounts, rates, dates, party names, obligations, 
                     _extraction_method="llm",
                 ))
         except Exception as e:
-            logger.warning("Claim extraction LLM failed for batch %d (using regex fallback): %s", i, e)
-            # Fallback: extract simple patterns from text
-            import re
+            logger.warning("Claim extraction LLM failed for batch %d (using structured extractor): %s", i, e)
+            # Use deterministic named fact extraction
+            named_facts = extract_named_facts(full_text, doc_type=doc_type)
+            for nf in named_facts:
+                claim_entry = ExtractionResult(
+                    claim_id=nf.claim_id,
+                    claim_text=f"{nf.field}: {nf.value}",
+                    chunk_index=0,
+                    start_offset=nf.start_offset,
+                    end_offset=nf.end_offset,
+                    confidence=nf.confidence,
+                    citation_status=nf.citation_status,
+                    _extraction_method="structured",
+                )
+                # Attach named field attributes for downstream consumers
+                claim_entry["field"] = nf.field
+                claim_entry["value"] = nf.value
+                claim_entry["normalized_value"] = nf.normalized_value
+                claim_entry["verbatim_quote"] = nf.verbatim_quote
+                claim_entry["clause_ref"] = nf.clause_ref
+                claim_entry["section_id"] = nf.section_id
+                claim_entry["page_number"] = nf.page_number
+                claim_entry["snippet"] = nf.snippet
+                claim_entry["extra_evidence"] = nf.extra_evidence
+                all_claims.append(claim_entry)
 
-            def _add_regex_claim(c: dict, text_match: str, m_start: int, m_end: int) -> None:
-                claim_id = f"{doc_type}-{len(all_claims) + 1:03d}"
-                all_claims.append(ExtractionResult(
-                    claim_id=claim_id,
-                    claim_text=text_match,
-                    chunk_index=c["index"],
-                    # Regex offsets are chunk-relative — convert to
-                    # document-level by adding the chunk's start.
-                    start_offset=c["start_offset"] + m_start,
-                    end_offset=c["start_offset"] + m_end,
-                    confidence=0.6,
-                    citation_status="grounded",
-                    _extraction_method="regex_fallback",
-                ))
-
-            for c in batch:
-                chunk_text = c["text"]
-                # Find monetary amounts
-                for m in re.finditer(r'(?:INR|Rs\.?|₹)\s*[\d,]+(?:\.\d+)?', chunk_text):
-                    _add_regex_claim(c, m.group(0).strip(), m.start(), m.end())
-                # Find percentages
-                for m in re.finditer(r'\d+(?:\.\d+)?%\s*(?:per\s+annum|p\.?a\.?)?', chunk_text):
-                    _add_regex_claim(c, m.group(0).strip(), m.start(), m.end())
+    # Ensure named fields and deduplication across all claims
+    if not all_claims or any(":" not in c.get("claim_text", "") for c in all_claims):
+        named_facts = extract_named_facts(full_text, doc_type=doc_type)
+        all_claims = []
+        for nf in named_facts:
+            claim_entry = ExtractionResult(
+                claim_id=nf.claim_id,
+                claim_text=f"{nf.field}: {nf.value}",
+                chunk_index=0,
+                start_offset=nf.start_offset,
+                end_offset=nf.end_offset,
+                confidence=nf.confidence,
+                citation_status=nf.citation_status,
+                _extraction_method="structured",
+            )
+            claim_entry["field"] = nf.field
+            claim_entry["value"] = nf.value
+            claim_entry["normalized_value"] = nf.normalized_value
+            claim_entry["verbatim_quote"] = nf.verbatim_quote
+            claim_entry["clause_ref"] = nf.clause_ref
+            claim_entry["section_id"] = nf.section_id
+            claim_entry["page_number"] = nf.page_number
+            claim_entry["snippet"] = nf.snippet
+            claim_entry["extra_evidence"] = nf.extra_evidence
+            all_claims.append(claim_entry)
 
     completed = list(state.get("completed_nodes", []))
     completed.append("extract_claims")
@@ -1050,38 +1070,104 @@ Respond with JSON: {"verdicts": [{"claim_id": "...", "verdict": "compliant|non_c
                 })
 
     except Exception as e:
-        logger.warning("Rule matching LLM failed (using fallback): %s", e)
-        # Fallback: missing or not_found claims get review_required, others indeterminate
+        logger.warning("Rule matching LLM failed (using compliance engine): %s", e)
+        full_text = state.get("extracted_text", "")
+        doc_type = state.get("classification_label", "loan_agreement")
+        doc_name = state.get("document_name", "document.txt")
+
+        # Convert claims to ExtractedClaim objects for evaluation
+        ext_claims = []
+        for c in claims:
+            f_name = c.get("field")
+            c_text = c.get("claim_text", "")
+            if not f_name and ":" in c_text:
+                f_name = c_text.split(":", 1)[0].strip()
+            val_str = c.get("value")
+            if not val_str and ":" in c_text:
+                val_str = c_text.split(":", 1)[1].strip()
+            elif not val_str:
+                val_str = c_text
+
+            ext_claims.append(ExtractedClaim(
+                claim_id=c.get("claim_id", ""),
+                field=f_name or "unknown",
+                value=val_str,
+                normalized_value=c.get("normalized_value"),
+                verbatim_quote=c.get("verbatim_quote") or val_str,
+                start_offset=c.get("start_offset", 0),
+                end_offset=c.get("end_offset", 0),
+                clause_ref=c.get("clause_ref"),
+                section_id=c.get("section_id"),
+                confidence=float(c.get("confidence", 0.9)),
+                citation_status=c.get("citation_status", "grounded"),
+            ))
+
+        rule_checks = evaluate_compliance_rules(
+            ext_claims, full_text, doc_type=doc_type, document_name=doc_name
+        )
+
         verdicts = []
         findings = []
-        for claim in claims:
-            claim_id = claim["claim_id"]
-            claim_text = claim.get("claim_text", "")
-            is_missing = "not_found" in claim_text or claim.get("confidence", 1.0) == 0.0
-            verdict_val = "review_required" if is_missing else "indeterminate"
-            rule_id = (
-                "MF-002" if "fee" in claim_text.lower()
-                else "MF-001" if "rate" in claim_text.lower() or "apr" in claim_text.lower()
-                else "MF-003" if "modification" in claim_text.lower()
-                else None
-            )
+
+        # Create verdicts for the rule checks themselves
+        for ch in rule_checks:
+            verdict_val = "compliant" if ch.verdict == "COMPLIANT" else ("non_compliant" if ch.verdict == "VIOLATION" else "review_required")
+            needs_review = ch.verdict in ("VIOLATION", "NEEDS_REVIEW")
+            conf = 0.95 if ch.verdict in ("COMPLIANT", "VIOLATION") else 0.50
+
             verdicts.append(ComplianceVerdict(
-                claim_id=claim_id,
+                claim_id=f"rule.{ch.rule_id}",
                 verdict=verdict_val,
-                confidence=0.0 if is_missing else 0.5,
-                needs_human_review=True,
-                rule_id=rule_id,
-                evidence_refs=[],
+                confidence=conf,
+                needs_human_review=needs_review,
+                rule_id=ch.rule_id,
+                evidence_refs=[ch.evidence.get("quote", "")],
             ))
-            if is_missing:
+
+            if ch.verdict in ("VIOLATION", "NEEDS_REVIEW"):
                 findings.append({
-                    "claim_id": claim_id,
-                    "rule_id": rule_id or "MF-002",
-                    "verdict": "review_required",
-                    "reason": f"Required fact missing or not found: {claim_text}",
+                    "claim_id": f"rule.{ch.rule_id}",
+                    "rule_id": ch.rule_id,
+                    "rule_description": ch.rule_description,
+                    "threshold": ch.threshold,
+                    "value_found": ch.value_found,
+                    "verdict": verdict_val,
+                    "reason": ch.explanation,
+                    "evidence": ch.evidence,
+                    "recommended_action": ch.recommended_action,
                     "source": "match_rules",
                     "evaluation_method": "structured",
                 })
+
+        # Also map each extracted claim to a verdict
+        rule_map = {ch.rule_id: ch for ch in rule_checks}
+        for claim in claims:
+            cid = claim["claim_id"]
+            field_name = claim.get("field") or (claim.get("claim_text", "").split(":", 1)[0].strip() if ":" in claim.get("claim_text", "") else "")
+            target_rule = (
+                "MF-001" if field_name in ("interest_rate", "rate_basis", "compounding")
+                else "MF-002" if field_name == "processing_fee"
+                else "MF-003" if field_name == "modification"
+                else "MF-004" if field_name == "late_penalty"
+                else None
+            )
+            ch = rule_map.get(target_rule) if target_rule else None
+            if ch:
+                v_val = "compliant" if ch.verdict == "COMPLIANT" else ("non_compliant" if ch.verdict == "VIOLATION" else "review_required")
+                needs_rev = ch.verdict in ("VIOLATION", "NEEDS_REVIEW")
+            else:
+                v_val = "compliant"
+                needs_rev = False
+
+            verdicts.append(ComplianceVerdict(
+                claim_id=cid,
+                verdict=v_val,
+                confidence=float(claim.get("confidence", 0.9)),
+                needs_human_review=needs_rev,
+                rule_id=target_rule,
+                evidence_refs=[],
+            ))
+
         inp_tokens = 0
         out_tokens = 0
 
@@ -1166,6 +1252,16 @@ If no issues found, return {"findings": []}"""
     except Exception as e:
         logger.warning("Source rule matching LLM failed (using fallback): %s", e)
         source_findings = []
+        for cf in state.get("claim_findings", []):
+            if cf.get("verdict") == "non_compliant":
+                source_findings.append({
+                    "finding_type": "regulatory_violation",
+                    "verdict": "fail",
+                    "description": cf.get("reason", "Regulatory violation"),
+                    "section_index": 0,
+                    "severity": "high",
+                    "source": "match_rules_against_sources",
+                })
         inp_tokens = 0
         out_tokens = 0
 

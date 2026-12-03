@@ -1,4 +1,4 @@
-.PHONY: up down seed migrate demo clean test
+.PHONY: up down seed migrate demo clean test evaluate
 
 # -------------------------------------------------------------------
 # One command to bring the whole system up and seed the demo pile
@@ -24,6 +24,9 @@ migrate:  ## Apply database migrations
 seed:  ## Generate and insert synthetic demo pile
 	DATABASE_URL=postgresql://postgres:postgres@localhost:5432/docdb \
 		uv run python scripts/seed_demo.py
+
+evaluate:  ## Run compliance evaluation on samples against ground truth
+	uv run python scripts/evaluate.py
 
 test:  ## Run full test suite (no DB required for most tests)
 	uv run pytest tests/ -v --ignore=tests/test_schema

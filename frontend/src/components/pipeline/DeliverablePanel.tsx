@@ -11,6 +11,7 @@
  * carries a visually loud UNVERIFIABLE marker per Prompt 3.6.
  */
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   fetchRunDeliverable,
   fetchRunHistory,
@@ -22,8 +23,10 @@ import {
 
 interface DeliverablePanelProps {
   runId: string | null;
+  pileId?: string | null;
   open: boolean;
   onClose: () => void;
+  onAskInDrawer?: (question: string) => void;
 }
 
 /** An incremental update event pulled from /history */
@@ -61,13 +64,17 @@ function InlineCitation({ claim }: { claim: DeliverableClaim }) {
   const [showSnippet, setShowSnippet] = useState(false);
   const citation = claim.citation;
 
-  if (!citation || (!citation.clause_ref && citation.page_number == null && !citation.section_id)) {
+  if (!citation || (!citation.clause_ref && citation.page_number == null && !citation.section_id && (citation.start_offset == null || citation.start_offset === citation.end_offset))) {
     return null; // unverifiable rendering handled by the line itself
   }
 
   const label =
     citation.clause_ref ??
-    (citation.page_number != null ? `p.${citation.page_number}` : citation.section_id!);
+    (citation.page_number != null
+      ? `p.${citation.page_number}`
+      : citation.section_id
+        ? `§${citation.section_id}`
+        : `${citation.start_offset}–${citation.end_offset}`);
   const meta = [
     citation.section_id ? `§${citation.section_id}` : null,
     citation.start_offset != null && citation.end_offset != null
@@ -101,11 +108,46 @@ function InlineCitation({ claim }: { claim: DeliverableClaim }) {
 
 // ─── Claim line ──────────────────────────────────────────────────────────────
 
-function ClaimLine({ claim, changed }: { claim: DeliverableClaim; changed: boolean }) {
+function ClaimLine({
+  claim,
+  changed,
+  runId,
+  pileId,
+  onAskInDrawer,
+}: {
+  claim: DeliverableClaim;
+  changed: boolean;
+  runId: string | null;
+  pileId?: string | null;
+  onAskInDrawer?: (question: string) => void;
+}) {
+  const navigate = useNavigate();
   const isUnverifiable =
     claim.citation_status === 'unverifiable' ||
     claim.citation_status === 'not_found' ||
-    !claim.citation;
+    !claim.citation ||
+    (claim.citation.start_offset === 0 && claim.citation.end_offset === 0 && !claim.citation.clause_ref && !claim.citation.snippet);
+
+  const claimText = claim.extracted_text.trim();
+  const question = isUnverifiable
+    ? `Explain why claim ${claim.claim_id} is unverifiable and lacks source citations: "${claimText}"`
+    : `Explain claim ${claim.claim_id} and verify its source citation: "${claimText}"`;
+
+  const handleAskInChat = () => {
+    const params = new URLSearchParams();
+    if (pileId) params.set('pileId', pileId);
+    if (runId) params.set('runId', runId);
+    params.set('claimId', claim.claim_id);
+    params.set('findingId', claim.claim_id);
+    params.set('q', question);
+    navigate(`/chat?${params.toString()}`);
+  };
+
+  const handleAskInDrawer = () => {
+    if (onAskInDrawer) {
+      onAskInDrawer(question);
+    }
+  };
 
   return (
     <div
@@ -137,15 +179,46 @@ function ClaimLine({ claim, changed }: { claim: DeliverableClaim; changed: boole
           {claim.extracted_text}
           <InlineCitation claim={claim} />
         </p>
-        <div className="flex items-center gap-2 mt-0.5 flex-wrap text-[9px] font-mono text-white/25">
-          <span>{claim.claim_id}</span>
-          <span>conf {(claim.confidence * 100).toFixed(0)}%</span>
-          <span className="truncate max-w-[140px]" title={claim.source_document_id}>
-            doc {claim.source_document_id.slice(0, 8)}
-          </span>
-          {isUnverifiable && (
-            <span className="text-rose-300/60">no source span recorded at extraction</span>
-          )}
+        <div className="flex items-center justify-between gap-2 mt-1 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap text-[9px] font-mono text-white/25">
+            <span>{claim.claim_id}</span>
+            <span>conf {(claim.confidence * 100).toFixed(0)}%</span>
+            <span className="truncate max-w-[140px]" title={claim.source_document_id}>
+              doc {claim.source_document_id.slice(0, 8)}
+            </span>
+            {isUnverifiable && (
+              <span className="text-rose-300/60">no source span recorded at extraction</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-shrink-0">
+            {onAskInDrawer && (
+              <button
+                type="button"
+                onClick={handleAskInDrawer}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium text-white/50 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] transition-colors"
+                title="Ask in Run Chat drawer"
+                aria-label="Ask in drawer"
+              >
+                <svg className="w-2.5 h-2.5 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                <span>Drawer</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleAskInChat}
+              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[9px] font-medium text-indigo-300 hover:text-indigo-100 bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 transition-colors"
+              title="Ask about this claim on Chat page"
+              aria-label="Ask about this"
+            >
+              <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              <span>Ask about this</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -158,10 +231,16 @@ function SectionCard({
   section,
   changedSectionKeys,
   hashBefore,
+  runId,
+  pileId,
+  onAskInDrawer,
 }: {
   section: DeliverableSection;
   changedSectionKeys: Set<string>;
   hashBefore?: string | null;
+  runId: string | null;
+  pileId?: string | null;
+  onAskInDrawer?: (question: string) => void;
 }) {
   const [open, setOpen] = useState(true);
   const changed = changedSectionKeys.has(section.key);
@@ -197,7 +276,14 @@ function SectionCard({
       {open && (
         <div className="divide-y divide-white/[0.03] border-t border-white/[0.04]">
           {section.claims.map((claim) => (
-            <ClaimLine key={claim.claim_id} claim={claim} changed={changed} />
+            <ClaimLine
+              key={claim.claim_id}
+              claim={claim}
+              changed={changed}
+              runId={runId}
+              pileId={pileId}
+              onAskInDrawer={onAskInDrawer}
+            />
           ))}
         </div>
       )}
@@ -214,7 +300,7 @@ function SectionCard({
 
 // ─── Main panel ──────────────────────────────────────────────────────────────
 
-export function DeliverablePanel({ runId, open, onClose }: DeliverablePanelProps) {
+export function DeliverablePanel({ runId, pileId, open, onClose, onAskInDrawer }: DeliverablePanelProps) {
   const [deliverable, setDeliverable] = useState<RunDeliverable | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -299,11 +385,13 @@ export function DeliverablePanel({ runId, open, onClose }: DeliverablePanelProps
             <h2 className="text-sm font-semibold text-white/90">Deliverable Register</h2>
             {deliverable ? (
               <div className="flex items-center gap-2 mt-0.5 text-[10px] text-white/35 flex-wrap">
-                <span className="font-mono">#{deliverable.deliverable_hash.slice(0, 12)}</span>
+                {deliverable.deliverable_hash && (
+                  <span className="font-mono">#{deliverable.deliverable_hash.slice(0, 12)}</span>
+                )}
                 <span>·</span>
-                <span>{deliverable.section_count} sections</span>
+                <span>{deliverable.section_count ?? Object.keys(deliverable.sections || {}).length} sections</span>
                 <span>·</span>
-                <span>{deliverable.claim_count} claims</span>
+                <span>{deliverable.claim_count ?? 0} claims</span>
                 {totalUnverifiable > 0 && (
                   <>
                     <span>·</span>
@@ -428,6 +516,9 @@ export function DeliverablePanel({ runId, open, onClose }: DeliverablePanelProps
               section={section}
               changedSectionKeys={changedSectionKeys}
               hashBefore={selectedEvent?.sectionHashesBefore[section.key]}
+              runId={runId}
+              pileId={pileId}
+              onAskInDrawer={onAskInDrawer}
             />
           ))}
 

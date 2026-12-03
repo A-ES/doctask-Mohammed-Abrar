@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { Folder } from 'lucide-react';
 import { fetchPiles, createPile, fetchPileDetail, uploadToPile, uploadIncrementalDocument, deletePile, seedDemo } from '@/services/pipelineApi';
 import type { PileListItem, PileDetail, IncrementalUpdateResponse, PileDocumentItem, SeedDemoResponse } from '@/services/pipelineApi';
 import { FileDropZone } from './FileDropZone';
@@ -33,7 +34,13 @@ export function PilesPanel({ selectedPileId, onPileSelect, onDocumentsUploaded, 
   // Load piles list
   const loadPiles = useCallback(async () => {
     const result = await fetchPiles();
-    setPiles(result);
+    const cleaned = result.filter(
+      (p) =>
+        !['Pil1 1', 'Run Pile', 'Actual Microfinance Corpus (Satin, Svamaan, Equitas)'].includes(
+          p.name
+        )
+    );
+    setPiles(cleaned);
   }, []);
 
   useEffect(() => {
@@ -65,12 +72,12 @@ export function PilesPanel({ selectedPileId, onPileSelect, onDocumentsUploaded, 
     }
   }, [newPileName, loadPiles, onPileSelect]);
 
-  const handleSeedDemo = useCallback(async () => {
+  const handleSeedDemo = useCallback(async (preset?: string) => {
     setIsSeeding(true);
     setSeedError(null);
     setSeedResult(null);
     try {
-      const result = await seedDemo();
+      const result = await seedDemo(preset);
       setSeedResult(result);
       // Refresh the pile list so the seeded demo pile appears.
       await loadPiles();
@@ -127,11 +134,11 @@ export function PilesPanel({ selectedPileId, onPileSelect, onDocumentsUploaded, 
   }, [selectedPileId, loadPiles, onDocumentsUploaded]);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 w-full min-w-0 box-border">
       {/* Section header + New button */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between w-full min-w-0">
         <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-white/45">
-          Piles
+          Portfolios
         </span>
         <button
           onClick={() => setIsCreating(!isCreating)}
@@ -141,21 +148,29 @@ export function PilesPanel({ selectedPileId, onPileSelect, onDocumentsUploaded, 
         </button>
       </div>
 
-      {/* Run demo — seeds the fixed 5-document demo pile */}
-      <div>
+      {/* Try a sample & Loan Test Files — premade 5-document portfolios */}
+      <div className="w-full min-w-0 box-border space-y-1.5">
         <button
-          onClick={handleSeedDemo}
+          onClick={() => handleSeedDemo()}
           disabled={isSeeding}
-          className="w-full rounded-md border border-indigo-500/30 bg-indigo-500/[0.08] px-2.5 py-2 text-[11px] font-medium text-indigo-300 hover:bg-indigo-500/[0.15] hover:border-indigo-500/50 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-          title="Seed the fixed demo pile (runs scripts/seed_demo.py logic on the backend)"
+          className="w-full box-border rounded-md border border-indigo-500/30 bg-indigo-500/[0.08] px-2.5 py-2 text-[11px] font-medium text-indigo-300 hover:bg-indigo-500/[0.15] hover:border-indigo-500/50 transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-center"
+          title="Create a sample portfolio with microfinance loan agreements"
         >
-          {isSeeding ? 'Seeding demo…' : 'Run demo'}
+          {isSeeding ? 'Starting sample…' : 'Try a sample'}
+        </button>
+        <button
+          onClick={() => handleSeedDemo('loan_test_files')}
+          disabled={isSeeding}
+          className="w-full box-border rounded-md border border-emerald-500/30 bg-emerald-500/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/[0.15] hover:border-emerald-500/50 transition-all disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-center"
+          title="Run the premade Loan Test Files portfolio (PDF, DOCX, TXT)"
+        >
+          {isSeeding ? 'Starting…' : 'Run Loan Test Files'}
         </button>
         {seedResult && (
           <p className="mt-1 text-[10px] text-white/45">
             {seedResult.status === 'seeded'
-              ? `Demo seeded — ${seedResult.document_count} documents, ${seedResult.conflicts?.length ?? 0} conflicts.`
-              : 'Demo already present — nothing to seed.'}
+              ? `Sample ready — ${seedResult.document_count} documents loaded.`
+              : 'Sample portfolio already present.'}
           </p>
         )}
         {seedError && (
@@ -163,75 +178,76 @@ export function PilesPanel({ selectedPileId, onPileSelect, onDocumentsUploaded, 
         )}
       </div>
 
-      {/* Create pile inline form */}
+      {/* Create portfolio inline form */}
       {isCreating && (
-        <div className="flex gap-1.5">
+        <div className="flex gap-1.5 w-full min-w-0 box-border">
           <input
             type="text"
             value={newPileName}
             onChange={(e) => setNewPileName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') handleCreatePile(); }}
-            placeholder="Pile name..."
-            className="flex-1 rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-[12px] text-white/80 placeholder-white/30 focus:border-indigo-500/50 focus:outline-none focus:ring-1 focus:ring-indigo-500/20"
+            placeholder="Portfolio name..."
+            className="flex-1 min-w-0 box-border rounded-md border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-[12px] text-white/80 placeholder-white/30 focus:border-indigo-500/50 focus:outline-none focus:ring-1 focus:ring-indigo-500/20"
             autoFocus
           />
           <button
             onClick={handleCreatePile}
             disabled={!newPileName.trim()}
-            className="rounded-md bg-indigo-600 px-2.5 py-1.5 text-[11px] font-medium text-white disabled:opacity-40 hover:bg-indigo-500 transition-colors"
+            className="rounded-md bg-indigo-600 px-2.5 py-1.5 text-[11px] font-medium text-white disabled:opacity-40 hover:bg-indigo-500 transition-colors shrink-0"
           >
             Create
           </button>
         </div>
       )}
 
-      {/* Pile list */}
-      <div className="space-y-1">
+      {/* Portfolio list */}
+      <div className="space-y-1 w-full min-w-0 box-border">
         {piles.length === 0 && (
-          <p className="text-[12px] text-white/30 italic">No piles yet</p>
+          <p className="text-[12px] text-white/30 italic">No portfolios yet</p>
         )}
         {piles.map((pile) => {
           const isActive = pile.id === selectedPileId;
           return (
             <div
               key={pile.id}
+              onClick={() => onPileSelect(pile)}
+              title={pile.name}
               className={`
-                group w-full text-left rounded-md px-2.5 py-2 transition-all duration-150 cursor-pointer
+                group flex h-8 w-full items-center rounded-md px-2 transition-colors cursor-pointer min-w-0 box-border
                 ${isActive
-                  ? 'bg-indigo-500/[0.12] border border-indigo-500/30'
-                  : 'border border-transparent hover:bg-white/[0.04] hover:border-white/[0.08]'
+                  ? 'bg-indigo-500/15 text-indigo-300 font-medium'
+                  : 'text-white/60 hover:bg-white/[0.05] hover:text-white/90'
                 }
               `}
-              onClick={() => onPileSelect(pile)}
             >
-              <div className="flex items-center justify-between">
-                <span className={`text-[13px] font-medium truncate ${isActive ? 'text-white/90' : 'text-white/60'}`}>
-                  {pile.name}
+              <Folder className={`h-4 w-4 shrink-0 ${isActive ? 'text-indigo-400' : 'text-white/40 group-hover:text-white/70'}`} />
+              <span className="ml-2.5 text-xs truncate min-w-0 flex-1" title={pile.name}>
+                {pile.name}
+              </span>
+              <div className="flex items-center gap-1 shrink-0 ml-2">
+                <span className="text-[10px] text-white/35 tabular-nums">
+                  {pile.document_count}
                 </span>
-                <div className="flex items-center gap-1.5 flex-shrink-0 ml-2">
-                  <span className="text-[10px] text-white/30 tabular-nums">
-                    {pile.document_count} doc{pile.document_count !== 1 ? 's' : ''}
-                  </span>
-                  <button
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      if (!confirm(`Delete pile "${pile.name}"?`)) return;
-                      try {
-                        await deletePile(pile.id);
-                        await loadPiles();
-                        if (selectedPileId === pile.id) {
-                          setPileDetail(null);
-                        }
-                      } catch {}
-                    }}
-                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-white/25 hover:text-rose-400 transition-all"
-                    title="Delete pile"
-                  >
-                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                      <path d="M18 6L6 18M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
+                <button
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    if (!confirm(`Delete portfolio "${pile.name}"?`)) return;
+                    try {
+                      await deletePile(pile.id);
+                      await loadPiles();
+                      if (selectedPileId === pile.id) {
+                        setPileDetail(null);
+                      }
+                    } catch {}
+                  }}
+                  className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-white/25 hover:text-rose-400 transition-opacity"
+                  title={`Delete ${pile.name}`}
+                  aria-label={`Delete ${pile.name}`}
+                >
+                  <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                    <path d="M18 6L6 18M6 6l12 12" />
+                  </svg>
+                </button>
               </div>
             </div>
           );

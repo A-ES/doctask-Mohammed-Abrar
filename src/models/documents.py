@@ -25,6 +25,12 @@ class Document(Base):
         primary_key=True,
         server_default=text("gen_random_uuid()"),
     )
+    org_id: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        server_default=text("'org_acme_financial'"),
+        default="org_acme_financial",
+    )
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
     ingested_at: Mapped[datetime] = mapped_column(

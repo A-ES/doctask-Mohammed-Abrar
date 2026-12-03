@@ -191,14 +191,14 @@ describe("ReviewPage Integration", () => {
       const trigger = screen.getByLabelText("Select pipeline run");
       await user.click(trigger);
 
-      // Wait for dropdown content to appear and select run-2
+      // Wait for dropdown content to appear and select run-2 option
       await waitFor(() => {
-        const run2Option = screen.getByText("run-2");
-        expect(run2Option).toBeInTheDocument();
+        const options = screen.getAllByRole("option");
+        expect(options.length).toBeGreaterThan(2);
       });
 
-      const run2Option = screen.getByText("run-2");
-      await user.click(run2Option);
+      const options = screen.getAllByRole("option");
+      await user.click(options[2]);
 
       // Verify the queue reset was called
       expect(resetSpy).toHaveBeenCalled();

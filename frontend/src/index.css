@@ -3,8 +3,57 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --background: 228 35% 8%;
+    --foreground: 210 40% 98%;
+
+    --card: 224 32% 12%;
+    --card-foreground: 210 40% 98%;
+
+    --popover: 224 32% 12%;
+    --popover-foreground: 210 40% 98%;
+
+    --primary: 239 84% 67%;
+    --primary-foreground: 210 40% 98%;
+
+    --secondary: 224 25% 18%;
+    --secondary-foreground: 210 40% 98%;
+
+    --muted: 224 25% 18%;
+    --muted-foreground: 215 20% 65%;
+
+    --accent: 224 25% 20%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 224 25% 18%;
+    --input: 224 25% 22%;
+    --ring: 239 84% 67%;
+
+    --radius: 0.5rem;
+
+    --color-opened: #6366f1;
+    --color-completed: #10b981;
+    --chart-1: 239 84% 67%;
+    --chart-2: 160 84% 39%;
+    --chart-3: 38 92% 50%;
+    --chart-4: 280 65% 60%;
+    --chart-5: 340 75% 55%;
+
+    --sidebar-background: 224 32% 10%;
+    --sidebar-foreground: 210 40% 98%;
+    --sidebar-primary: 239 84% 67%;
+    --sidebar-primary-foreground: 210 40% 98%;
+    --sidebar-accent: 224 25% 16%;
+    --sidebar-accent-foreground: 210 40% 98%;
+    --sidebar-border: 224 25% 18%;
+    --sidebar-ring: 239 84% 67%;
+  }
+
   body {
-    @apply bg-app-primary text-app-primary antialiased;
+    @apply bg-background text-foreground antialiased;
   }
 }
 
@@ -12,6 +61,81 @@
   .focus-ring {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-surface-base;
   }
+}
+
+@layer components {
+
+  /* Type Scale */
+  .type-page-title {
+    @apply text-2xl md:text-3xl font-bold tracking-tight text-white;
+  }
+
+  .type-section-title {
+    @apply text-base md:text-lg font-semibold tracking-tight text-white/95;
+  }
+
+  .type-body {
+    @apply text-sm font-normal leading-relaxed text-zinc-200;
+  }
+
+  .type-caption {
+    @apply text-xs text-zinc-400 leading-normal;
+  }
+
+  /* Card and Panel system */
+  .ui-card {
+    @apply rounded-xl border border-border bg-card/90 backdrop-blur-sm transition-all duration-150;
+  }
+
+  .ui-panel {
+    @apply rounded-2xl border border-border bg-card/95 backdrop-blur-md shadow-2xl;
+  }
+
+  /* Semantic status badges */
+  .badge-compliant {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30;
+  }
+
+  .badge-violation {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30;
+  }
+
+  .badge-needs-review {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30;
+  }
+
+  /* Button Hierarchy: exactly one primary solid action, secondary outline/ghost */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs md:text-sm shadow-md shadow-indigo-600/20 transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg border border-border bg-secondary/50 hover:bg-secondary text-zinc-200 hover:text-white font-medium text-xs transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+}
+
+/* Subtle custom scrollbar */
+.subtle-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+
+.subtle-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.subtle-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.subtle-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+}
+
+.subtle-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 /* Type color CSS custom properties */
@@ -45,12 +169,10 @@
 
 /* Conic gradient spinner for in-progress stage */
 .conic-spinner {
-  background: conic-gradient(
-    from 0deg,
-    rgba(99, 102, 241, 0.8) 0deg,
-    rgba(99, 102, 241, 0.1) 60deg,
-    transparent 120deg
-  );
+  background: conic-gradient(from 0deg,
+      rgba(99, 102, 241, 0.8) 0deg,
+      rgba(99, 102, 241, 0.1) 60deg,
+      transparent 120deg);
   animation: spin-slow 2s linear infinite;
 }
 
@@ -65,6 +187,7 @@
     opacity: 0;
     transform: translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -75,16 +198,20 @@
   from {
     transform: scaleX(0);
   }
+
   to {
     transform: scaleX(1);
   }
 }
 
 @keyframes warningPulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 0.4;
     box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.3);
   }
+
   50% {
     opacity: 1;
     box-shadow: 0 0 8px 2px rgba(251, 191, 36, 0.2);
@@ -95,6 +222,7 @@
   from {
     stroke-dashoffset: 24;
   }
+
   to {
     stroke-dashoffset: 0;
   }
@@ -104,6 +232,7 @@
   from {
     width: 0%;
   }
+
   to {
     width: 100%;
   }
@@ -149,8 +278,13 @@
 /* Edge flow animation — flowing dashes on processing edges.
    Stops instantly when the class is removed (edge source completes). */
 @keyframes edgeFlow {
-  from { stroke-dashoffset: 28; }
-  to { stroke-dashoffset: 0; }
+  from {
+    stroke-dashoffset: 28;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 .edge-flow {
@@ -160,8 +294,15 @@
 /* Node processing glow — subtle border pulse for active nodes.
    Only applied via class, removed on status change. */
 @keyframes nodeProcessingGlow {
-  0%, 100% { box-shadow: 0 0 8px 0 rgba(99, 102, 241, 0.15); }
-  50% { box-shadow: 0 0 16px 2px rgba(99, 102, 241, 0.25); }
+
+  0%,
+  100% {
+    box-shadow: 0 0 8px 0 rgba(99, 102, 241, 0.15);
+  }
+
+  50% {
+    box-shadow: 0 0 16px 2px rgba(99, 102, 241, 0.25);
+  }
 }
 
 .node-processing {

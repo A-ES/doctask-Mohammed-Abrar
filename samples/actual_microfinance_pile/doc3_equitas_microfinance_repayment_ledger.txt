@@ -1,0 +1,52 @@
+EQUITAS SMALL FINANCE BANK LIMITED — MICROFINANCE LENDING DIVISION
+Branch Office: Muzaffarpur Rural Center, Club Road, Muzaffarpur, Bihar - 842001
+Head Office: 4th Floor, Phase II, Spencer Plaza, No. 769, Anna Salai, Chennai - 600002
+RBI Banking License: MUM: 128 | CIN: L65191TN1993PLC025240
+
+LOAN REPAYMENT STATEMENT & PASSBOOK RECORD
+Statement Date: 12th October 2024
+Customer ID: EQU-MFI-784190
+Loan Account No: SCNL/2024/JLG/089412
+Borrower Name: Smt. Sunita Devi
+Husband's Name: Shri Rajesh Kumar Mahto
+Center Name: Kalyani Kendra (Center # 104)
+JLG Group: Pragati Mahila Swayam Sahayata Samuh
+Disbursement Date: 10-Jan-2024
+Original Principal Amount: INR 45,000.00
+Interest Rate: 23.50% per annum (Reducing Balance Method)
+Original Loan Tenure: 24 months
+Repayment Frequency: Monthly
+Scheduled Monthly EMI: INR 2,368.00
+
+=============================================================================================================
+REPAYMENT SCHEDULE AND TRANSACTION HISTORY
+=============================================================================================================
+Inst # | Due Date     | Paid Date    | Principal (INR) | Interest (INR) | Total Paid (INR) | Balance (INR) | Status | Receipt / Txn Ref
+-------+--------------+--------------+-----------------+----------------+------------------+---------------+--------+-------------------
+  01   | 10-Feb-2024  | 10-Feb-2024  |        1,487.00 |         881.00 |         2,368.00 |     43,513.00 | PAID   | TXN-2024-8941201
+  02   | 10-Mar-2024  | 10-Mar-2024  |        1,516.00 |         852.00 |         2,368.00 |     41,997.00 | PAID   | TXN-2024-8941202
+  03   | 10-Apr-2024  | 10-Apr-2024  |        1,546.00 |         822.00 |         2,368.00 |     40,451.00 | PAID   | TXN-2024-8941203
+  04   | 10-May-2024  | 10-May-2024  |        1,576.00 |         792.00 |         2,368.00 |     38,875.00 | PAID   | TXN-2024-8941204
+  05   | 10-Jun-2024  | 10-Jun-2024  |        1,607.00 |         761.00 |         2,368.00 |     37,268.00 | PAID   | TXN-2024-8941205
+  06   | 10-Jul-2024  | 10-Jul-2024  |        1,638.00 |         730.00 |         2,368.00 |     35,630.00 | PAID   | TXN-2024-8941206
+  07   | 10-Aug-2024  | 10-Aug-2024  |        1,670.00 |         698.00 |         2,368.00 |     33,960.00 | PAID   | TXN-2024-8941207
+  08   | 10-Sep-2024  | 10-Sep-2024  |        1,703.00 |         665.00 |         2,368.00 |     32,257.00 | PAID   | TXN-2024-8941208
+  09   | 10-Oct-2024  | 10-Oct-2024  |        1,736.00 |         632.00 |         2,368.00 |     30,521.00 | PAID   | TXN-2024-8941209
+  10   | 10-Nov-2024  | Scheduled    |            0.00 |         527.00 |           527.00 |     30,521.00 | DUE    | Moratorium Month 1
+  11   | 10-Dec-2024  | Scheduled    |            0.00 |         527.00 |           527.00 |     30,521.00 | DUE    | Moratorium Month 2
+  12   | 10-Jan-2025  | Scheduled    |            0.00 |         527.00 |           527.00 |     30,521.00 | DUE    | Moratorium Month 3
+=============================================================================================================
+
+SUMMARY OF ACCOUNT PERFORMANCE:
+Total Sanctioned Principal: INR 45,000.00
+Total Principal Repaid to Date: INR 14,479.00
+Total Interest Paid to Date: INR 6,833.00
+Total Repayments Received: INR 21,312.00
+Outstanding Principal Balance as of 12-Oct-2024: INR 30,521.00
+Overdue Dues / Arrears: INR 0.00 (Zero Overdue)
+Center Meeting Repayment Attendance: 100% (9/9 meetings attended)
+Loan Health Classification: Standard Asset (SMA-0)
+
+Certified True Copy from Banking CBS Ledger
+Authorized Center Collection Officer: [Praveen Anand, Center Manager, ID: EQ-7712]
+EQUITAS SMALL FINANCE BANK LIMITED

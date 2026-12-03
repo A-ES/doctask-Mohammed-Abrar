@@ -1,0 +1,18 @@
+rule_id,description,tp,fp,tn,fn,precision,recall,f1_score,accuracy
+MF-001,APR <= 36.00% statutory usury cap,2,0,8,0,1.0,1.0,1.0,1.0
+MF-002,Processing fee disclosure prior to disbursement,2,0,8,0,1.0,1.0,1.0,1.0
+MF-003,Interest rate matches latest modification,2,0,8,0,1.0,1.0,1.0,1.0
+MF-004,Late penalty <= 5.00% of overdue amount,3,0,7,0,1.0,1.0,1.0,1.0
+MACRO_AVG,Macro Aggregate Across Rules,9,0,31,0,1.0,1.0,1.0,1.0
+
+filename,document_type,expected_verdict,actual_verdict,match,risk_score,MF-001,MF-002,MF-003,MF-004,expected_fields,matched_fields,field_accuracy_pct,total_claims,verified_quotes,quote_accuracy_pct
+doc1_compliant_loan.txt,loan_agreement,COMPLIANT,COMPLIANT,True,0,COMPLIANT,COMPLIANT,COMPLIANT,COMPLIANT,5,5,100.0,7,7,100.0
+doc2_high_apr_loan.txt,loan_agreement,NON-COMPLIANT,NON-COMPLIANT,True,40,VIOLATION,COMPLIANT,COMPLIANT,COMPLIANT,5,5,100.0,7,7,100.0
+doc3_undisclosed_fee_loan.txt,loan_agreement,NON-COMPLIANT,NON-COMPLIANT,True,20,COMPLIANT,VIOLATION,COMPLIANT,COMPLIANT,5,5,100.0,7,7,100.0
+doc4_excess_late_penalty_loan.txt,loan_agreement,NON-COMPLIANT,NON-COMPLIANT,True,30,COMPLIANT,COMPLIANT,COMPLIANT,VIOLATION,5,5,100.0,7,7,100.0
+doc5_amendment_rate_mismatch.txt,repayment_statement,NON-COMPLIANT,NON-COMPLIANT,True,25,COMPLIANT,COMPLIANT,VIOLATION,COMPLIANT,5,5,100.0,7,7,100.0
+doc1_loan_agreement.txt,loan_agreement,COMPLIANT,COMPLIANT,True,0,COMPLIANT,COMPLIANT,COMPLIANT,COMPLIANT,5,5,100.0,7,7,100.0
+doc2_modification_agreement.txt,modification_agreement,COMPLIANT,COMPLIANT,True,0,COMPLIANT,COMPLIANT,COMPLIANT,COMPLIANT,1,1,100.0,7,7,100.0
+doc3_repayment_statement.txt,repayment_statement,NON-COMPLIANT,NON-COMPLIANT,True,55,COMPLIANT,COMPLIANT,VIOLATION,VIOLATION,4,4,100.0,6,6,100.0
+doc4_second_loan_agreement.txt,loan_agreement,NON-COMPLIANT,NON-COMPLIANT,True,90,VIOLATION,VIOLATION,COMPLIANT,VIOLATION,5,5,100.0,7,7,100.0
+doc5_collections_note.txt,collections_note,REQUIRES REVIEW,REQUIRES REVIEW,True,20,NEEDS_REVIEW,NEEDS_REVIEW,COMPLIANT,COMPLIANT,0,0,100.0,0,0,100.0

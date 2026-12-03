@@ -1,5 +1,6 @@
 import * as Select from "@radix-ui/react-select";
 import type { RunSummary } from "@/types/review";
+import { formatRunTitle } from "@/utils/runTitle";
 
 interface RunSelectorProps {
   runs: RunSummary[];
@@ -16,10 +17,6 @@ const STATUS_DOT_COLORS: Record<string, string> = {
   cancelled: "bg-zinc-400",
 };
 
-function formatRunId(id: string): string {
-  return id.length > 8 ? id.slice(0, 8) : id;
-}
-
 function formatTimestamp(isoString: string): string {
   const date = new Date(isoString);
   return date.toLocaleString(undefined, {
@@ -31,14 +28,22 @@ function formatTimestamp(isoString: string): string {
 }
 
 export function RunSelector({ runs, selectedRunId, onSelectRun }: RunSelectorProps) {
+  const selectedRun = runs.find((r) => r.id === selectedRunId);
+  const selectedTitle = selectedRun
+    ? formatRunTitle(selectedRun)
+    : selectedRunId === "all"
+    ? "All pending"
+    : undefined;
+
   return (
     <Select.Root value={selectedRunId ?? undefined} onValueChange={onSelectRun}>
       <Select.Trigger
         aria-label="Select pipeline run"
-        className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-2 text-sm text-white/80 transition-all hover:border-white/[0.15] hover:bg-surface-elevated/80 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+        title={selectedTitle}
+        className="inline-flex max-w-[200px] sm:max-w-[280px] md:max-w-[340px] items-center gap-2 rounded-lg border border-white/[0.08] bg-surface-elevated px-3 py-2 text-sm text-white/80 transition-all hover:border-white/[0.15] hover:bg-surface-elevated/80 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
       >
         <Select.Value placeholder="Select a run" />
-        <Select.Icon className="text-white/40">
+        <Select.Icon className="text-white/40 shrink-0">
           <ChevronDownIcon />
         </Select.Icon>
       </Select.Trigger>
@@ -52,33 +57,38 @@ export function RunSelector({ runs, selectedRunId, onSelectRun }: RunSelectorPro
           <Select.Viewport className="p-1">
             <Select.Item
               value="all"
+              title="All pending reviews across runs"
               className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-white/70 outline-none transition-colors data-[highlighted]:bg-white/[0.06] data-[highlighted]:text-white border-b border-white/[0.06] mb-1"
             >
               <span
-                className="h-2 w-2 rounded-full bg-indigo-400"
+                className="h-2 w-2 shrink-0 rounded-full bg-indigo-400"
                 aria-hidden="true"
               />
               <Select.ItemText>All pending</Select.ItemText>
-              <span className="ml-auto text-xs text-white/30">cross-run</span>
+              <span className="ml-auto text-xs text-white/45 font-mono">cross-run</span>
             </Select.Item>
-            {runs.map((run) => (
-              <Select.Item
-                key={run.id}
-                value={run.id}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-white/70 outline-none transition-colors data-[highlighted]:bg-white/[0.06] data-[highlighted]:text-white"
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${STATUS_DOT_COLORS[run.status] ?? "bg-white/40"}`}
-                  aria-hidden="true"
-                />
-                <Select.ItemText>
-                  {formatRunId(run.id)}
-                </Select.ItemText>
-                <span className="ml-auto text-xs text-white/30">
-                  {formatTimestamp(run.started_at)}
-                </span>
-              </Select.Item>
-            ))}
+            {runs.map((run) => {
+              const title = formatRunTitle(run);
+              return (
+                <Select.Item
+                  key={run.id}
+                  value={run.id}
+                  title={title}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-white/70 outline-none transition-colors data-[highlighted]:bg-white/[0.06] data-[highlighted]:text-white max-w-sm"
+                >
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_COLORS[run.status] ?? "bg-white/40"}`}
+                    aria-hidden="true"
+                  />
+                  <Select.ItemText className="truncate max-w-[200px] sm:max-w-[240px]">
+                    {title}
+                  </Select.ItemText>
+                  <span className="ml-auto shrink-0 text-xs text-white/45 font-mono">
+                    {formatTimestamp(run.started_at)}
+                  </span>
+                </Select.Item>
+              );
+            })}
           </Select.Viewport>
         </Select.Content>
       </Select.Portal>

@@ -8,12 +8,15 @@
  * GET /runs/{id}/findings — never reconstructed client-side.
  */
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { fetchRunFindings, type RunFindings, type FindingRecord } from '@/services/pipelineApi';
 
 interface FindingsPanelProps {
   runId: string | null;
+  pileId?: string | null;
   open: boolean;
   onClose: () => void;
+  onAskInDrawer?: (question: string) => void;
 }
 
 const STATUS_CONFIG: Record<string, { label: string; badge: string }> = {
@@ -71,33 +74,95 @@ function CitationChips({ finding }: { finding: FindingRecord }) {
   );
 }
 
-function FindingCard({ finding }: { finding: FindingRecord }) {
+function FindingCard({
+  finding,
+  runId,
+  pileId,
+  onAskInDrawer,
+}: {
+  finding: FindingRecord;
+  runId: string | null;
+  pileId?: string | null;
+  onAskInDrawer?: (question: string) => void;
+}) {
+  const navigate = useNavigate();
   const [showTrail, setShowTrail] = useState(false);
   const status = STATUS_CONFIG[finding.status] ?? STATUS_CONFIG.unqueued;
+
+  const findingId = finding.rule_id || finding.claim_id || finding.finding_key;
+  const question = finding.rule_id
+    ? `Explain why this claim failed rule ${finding.rule_id}: ${finding.description || ''}`.trim()
+    : `Explain this finding: ${finding.description || ''}`.trim();
+
+  const handleAskInChat = () => {
+    const params = new URLSearchParams();
+    if (pileId) params.set('pileId', pileId);
+    if (runId) params.set('runId', runId);
+    params.set('findingId', findingId);
+    params.set('q', question);
+    navigate(`/chat?${params.toString()}`);
+  };
+
+  const handleAskInDrawer = () => {
+    if (onAskInDrawer) {
+      onAskInDrawer(question);
+    }
+  };
 
   return (
     <div className="rounded-lg border border-white/[0.06] bg-[#141927]/80 overflow-hidden">
       {/* Header */}
       <div className="px-3 pt-3 pb-2 space-y-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider border ${status.badge}`}>
-            {status.label}
-          </span>
-          {finding.rule_id && (
-            <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-mono font-medium text-indigo-300 bg-indigo-500/10 border border-indigo-500/25">
-              {finding.rule_id}
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider border ${status.badge}`}>
+              {status.label}
             </span>
-          )}
-          {finding.evaluation_method && (
-            <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-mono uppercase text-white/40 bg-white/[0.04] border border-white/[0.08]">
-              {finding.evaluation_method}
-            </span>
-          )}
-          {finding.severity && (
-            <span className={`text-[9px] px-1 rounded font-bold uppercase ${SEV_COLORS[finding.severity] ?? SEV_COLORS.low}`}>
-              {finding.severity}
-            </span>
-          )}
+            {finding.rule_id && (
+              <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-mono font-medium text-indigo-300 bg-indigo-500/10 border border-indigo-500/25">
+                {finding.rule_id}
+              </span>
+            )}
+            {finding.evaluation_method && (
+              <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[9px] font-mono uppercase text-white/40 bg-white/[0.04] border border-white/[0.08]">
+                {finding.evaluation_method}
+              </span>
+            )}
+            {finding.severity && (
+              <span className={`text-[9px] px-1 rounded font-bold uppercase ${SEV_COLORS[finding.severity] ?? SEV_COLORS.low}`}>
+                {finding.severity}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 ml-auto">
+            {onAskInDrawer && (
+              <button
+                type="button"
+                onClick={handleAskInDrawer}
+                className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-white/50 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] transition-colors"
+                title="Ask in Run Chat drawer"
+                aria-label="Ask in drawer"
+              >
+                <svg className="w-2.5 h-2.5 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                <span>Drawer</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleAskInChat}
+              className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium text-indigo-300 hover:text-indigo-100 bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 transition-colors"
+              title="Ask about this finding in Chat"
+              aria-label="Ask about this"
+            >
+              <svg className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              <span>Ask about this</span>
+            </button>
+          </div>
         </div>
 
         {/* Full description */}
@@ -168,7 +233,7 @@ function FindingCard({ finding }: { finding: FindingRecord }) {
   );
 }
 
-export function FindingsPanel({ runId, open, onClose }: FindingsPanelProps) {
+export function FindingsPanel({ runId, pileId, open, onClose, onAskInDrawer }: FindingsPanelProps) {
   const [data, setData] = useState<RunFindings | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -269,7 +334,13 @@ export function FindingsPanel({ runId, open, onClose }: FindingsPanelProps) {
           )}
 
           {!loading && visible.map((finding) => (
-            <FindingCard key={finding.finding_key} finding={finding} />
+            <FindingCard
+              key={finding.finding_key}
+              finding={finding}
+              runId={runId}
+              pileId={pileId}
+              onAskInDrawer={onAskInDrawer}
+            />
           ))}
 
           {!loading && !error && data && data.items.length > 0 && (

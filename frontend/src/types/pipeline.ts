@@ -16,7 +16,7 @@ export interface PipelineRunState {
   retries: Record<string, number>;
   error_type: string | null;
   error_detail: string | null;
-  run_status: 'running' | 'completed' | 'failed' | 'paused';
+  run_status: 'pending' | 'running' | 'completed' | 'failed' | 'paused';
 }
 
 // All pipeline node names in execution order

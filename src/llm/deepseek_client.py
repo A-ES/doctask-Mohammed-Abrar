@@ -16,7 +16,10 @@ import logging
 import os
 from typing import Any, Optional
 
+from dotenv import load_dotenv
 from openai import AsyncOpenAI
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -26,20 +29,22 @@ _client: Optional[AsyncOpenAI] = None
 def get_deepseek_client() -> AsyncOpenAI:
     """Get or create the DeepSeek async client."""
     global _client
-    if _client is None:
-        api_key = os.environ.get("DEEPSEEK_API_KEY", "")
-        base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
-        if not api_key:
-            raise RuntimeError(
-                "DEEPSEEK_API_KEY environment variable is required. "
-                "Set it in .env or export it."
-            )
+    load_dotenv(override=True)
+    api_key = os.environ.get("DEEPSEEK_API_KEY", "")
+    base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
+    if not api_key:
+        raise RuntimeError(
+            "DEEPSEEK_API_KEY environment variable is required. "
+            "Set it in .env or export it."
+        )
+    if _client is None or getattr(_client, "api_key", None) != api_key:
         _client = AsyncOpenAI(api_key=api_key, base_url=base_url)
     return _client
 
 
 def get_model() -> str:
     """Get the configured model name."""
+    load_dotenv(override=True)
     return os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
 
 

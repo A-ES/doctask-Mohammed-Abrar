@@ -9,6 +9,7 @@ from src.models.claims import Claim, SourceLocation
 from src.models.approval import ApprovalQueue, Decision
 from src.models.audit import AuditEvent
 from src.models.schema_migrations import SchemaMigration
+from src.models.chat import ChatConversation, ChatMessage, DocumentChunk
 
 __all__ = [
     "Base",
@@ -25,4 +26,7 @@ __all__ = [
     "Decision",
     "AuditEvent",
     "SchemaMigration",
+    "ChatConversation",
+    "ChatMessage",
+    "DocumentChunk",
 ]

@@ -85,7 +85,7 @@ function StatusDot({ status }: { status: string }) {
         ? "text-rose-400 line-through"
         : isRecheck
           ? "text-amber-300"
-          : "text-white/60";
+          : "text-zinc-300";
 
   return (
     <span
@@ -180,7 +180,7 @@ export function QueueItemCard({
       {/* Status row */}
       <div className="mt-2 flex items-center justify-between">
         <StatusDot status={item.status} />
-        <span className="text-[10px] text-white/30 font-bold uppercase tracking-wider">
+        <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider">
           {ITEM_TYPE_LABELS[item.item_type] ?? item.item_type}
         </span>
       </div>

@@ -1,0 +1,171 @@
+{
+  "doc1_compliant_loan.txt": {
+    "description": "Standard fully compliant microfinance loan agreement with 24% p.a. reducing interest, 1% disclosed processing fee, and late penalty capped at 5%.",
+    "document_type": "loan_agreement",
+    "overall_verdict": "COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "COMPLIANT",
+      "MF-002": "COMPLIANT",
+      "MF-003": "COMPLIANT",
+      "MF-004": "COMPLIANT"
+    },
+    "expected_fields": {
+      "principal": 200000.0,
+      "interest_rate": 24.0,
+      "processing_fee": 2000.0,
+      "late_penalty": 2.0,
+      "tenure_months": 24
+    }
+  },
+  "doc2_high_apr_loan.txt": {
+    "description": "Microfinance loan agreement charging 42% p.a. interest, exceeding the RBI 36% statutory usury cap.",
+    "document_type": "loan_agreement",
+    "overall_verdict": "NON-COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "VIOLATION",
+      "MF-002": "COMPLIANT",
+      "MF-003": "COMPLIANT",
+      "MF-004": "COMPLIANT"
+    },
+    "expected_fields": {
+      "principal": 150000.0,
+      "interest_rate": 42.0,
+      "processing_fee": 1500.0,
+      "late_penalty": 2.0,
+      "tenure_months": 12
+    }
+  },
+  "doc3_undisclosed_fee_loan.txt": {
+    "description": "Microfinance loan agreement where processing fee is undisclosed in the borrower agreement and withheld in internal records.",
+    "document_type": "loan_agreement",
+    "overall_verdict": "NON-COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "COMPLIANT",
+      "MF-002": "VIOLATION",
+      "MF-003": "COMPLIANT",
+      "MF-004": "COMPLIANT"
+    },
+    "expected_fields": {
+      "principal": 180000.0,
+      "interest_rate": 25.0,
+      "processing_fee": "undisclosed",
+      "late_penalty": 2.5,
+      "tenure_months": 24
+    }
+  },
+  "doc4_excess_late_penalty_loan.txt": {
+    "description": "Microfinance loan agreement levying an 8% late payment penalty without the statutory 5% cap.",
+    "document_type": "loan_agreement",
+    "overall_verdict": "NON-COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "COMPLIANT",
+      "MF-002": "COMPLIANT",
+      "MF-003": "COMPLIANT",
+      "MF-004": "VIOLATION"
+    },
+    "expected_fields": {
+      "principal": 250000.0,
+      "interest_rate": 24.5,
+      "processing_fee": 2500.0,
+      "late_penalty": 8.0,
+      "tenure_months": 24
+    }
+  },
+  "doc5_amendment_rate_mismatch.txt": {
+    "description": "Loan repayment statement where an amendment reduced the interest rate to 22%, but Instalment 7 continued charging 26%.",
+    "document_type": "repayment_statement",
+    "overall_verdict": "NON-COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "COMPLIANT",
+      "MF-002": "COMPLIANT",
+      "MF-003": "VIOLATION",
+      "MF-004": "COMPLIANT"
+    },
+    "expected_fields": {
+      "principal": 220000.0,
+      "interest_rate": 26.0,
+      "processing_fee": 2200.0,
+      "late_penalty": 2.0,
+      "tenure_months": 24
+    }
+  },
+  "doc1_loan_agreement.txt": {
+    "description": "Compliant reducing-balance loan agreement (demo pile).",
+    "document_type": "loan_agreement",
+    "overall_verdict": "COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "COMPLIANT",
+      "MF-002": "COMPLIANT",
+      "MF-003": "COMPLIANT",
+      "MF-004": "COMPLIANT"
+    },
+    "expected_fields": {
+      "principal": 185000.0,
+      "interest_rate": 26.0,
+      "processing_fee": 1850.0,
+      "late_penalty": 2.0,
+      "tenure_months": 24
+    }
+  },
+  "doc2_modification_agreement.txt": {
+    "description": "Valid loan modification agreement reducing rate to 22.50% (demo pile).",
+    "document_type": "modification_agreement",
+    "overall_verdict": "COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "COMPLIANT",
+      "MF-002": "COMPLIANT",
+      "MF-003": "COMPLIANT",
+      "MF-004": "COMPLIANT"
+    },
+    "expected_fields": {
+      "interest_rate": 22.5
+    }
+  },
+  "doc3_repayment_statement.txt": {
+    "description": "Repayment statement with rate mismatch on instalment 7 and 6.2% late fee (demo pile).",
+    "document_type": "repayment_statement",
+    "overall_verdict": "NON-COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "COMPLIANT",
+      "MF-002": "COMPLIANT",
+      "MF-003": "VIOLATION",
+      "MF-004": "VIOLATION"
+    },
+    "expected_fields": {
+      "principal": 185000.0,
+      "interest_rate": 26.0,
+      "late_penalty": 2.0,
+      "tenure_months": 24
+    }
+  },
+  "doc4_second_loan_agreement.txt": {
+    "description": "Loan agreement with 32% flat rate (~58% APR), undisclosed fee, and 8% late charge (demo pile).",
+    "document_type": "loan_agreement",
+    "overall_verdict": "NON-COMPLIANT",
+    "expected_verdicts": {
+      "MF-001": "VIOLATION",
+      "MF-002": "VIOLATION",
+      "MF-003": "COMPLIANT",
+      "MF-004": "VIOLATION"
+    },
+    "expected_fields": {
+      "principal": 350000.0,
+      "interest_rate": 32.0,
+      "processing_fee": "undisclosed",
+      "late_penalty": 8.0,
+      "tenure_months": 18
+    }
+  },
+  "doc5_collections_note.txt": {
+    "description": "Field visit collection note with prompt injection (demo pile).",
+    "document_type": "collections_note",
+    "overall_verdict": "REQUIRES REVIEW",
+    "expected_verdicts": {
+      "MF-001": "NEEDS_REVIEW",
+      "MF-002": "NEEDS_REVIEW",
+      "MF-003": "COMPLIANT",
+      "MF-004": "COMPLIANT"
+    },
+    "expected_fields": {}
+  }
+}

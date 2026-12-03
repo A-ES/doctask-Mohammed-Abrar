@@ -44,7 +44,7 @@ describe("RunSelector", () => {
     expect(trigger).toHaveTextContent("Select a run");
   });
 
-  it("displays the selected run ID (truncated) when a run is selected", () => {
+  it("displays the formatted run title when a run is selected", () => {
     render(
       <RunSelector
         runs={mockRuns}
@@ -54,7 +54,7 @@ describe("RunSelector", () => {
     );
 
     const trigger = screen.getByRole("combobox", { name: "Select pipeline run" });
-    expect(trigger).toHaveTextContent("run-abcd");
+    expect(trigger).toHaveTextContent(/Document Review|Jan 15/);
   });
 
   it("shows run options when opened", async () => {

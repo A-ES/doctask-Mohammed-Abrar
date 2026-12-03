@@ -3,7 +3,6 @@
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { motion } from "framer-motion";
-import { Badge } from "@/components/ui/badge";
 import {
   Blocks,
   ChevronsUpDown,
@@ -243,16 +242,8 @@ export function SessionNavBar() {
                       <MessagesSquare className="h-4 w-4" />
                       <motion.li variants={variants}>
                         {!isCollapsed && (
-                          <div className="ml-2 flex items-center  gap-2">
+                          <div className="ml-2 flex items-center gap-2">
                             <p className="text-sm font-medium">Chat</p>
-                            <Badge
-                              className={cn(
-                                "flex h-fit w-fit items-center gap-1.5 rounded border-none bg-blue-50 px-1.5 text-blue-600 dark:bg-blue-700 dark:text-blue-300",
-                              )}
-                              variant="outline"
-                            >
-                              BETA
-                            </Badge>
                           </div>
                         )}
                       </motion.li>

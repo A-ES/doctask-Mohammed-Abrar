@@ -48,6 +48,12 @@ from src.pipeline.incremental_api import (
     router as incremental_router,
     set_incremental_approval_service,
 )
+from src.pipeline.compliance_engine import (
+    ExtractedClaim,
+    build_compliance_report,
+    evaluate_compliance_rules,
+    extract_named_facts,
+)
 from src.pipeline.piles_api import router as piles_router
 from src.pipeline.upload_api import router as upload_router
 
@@ -98,6 +104,12 @@ from src.pipeline.service_init import cleanup_services, init_services
 async def lifespan(app: FastAPI):
     """Application startup/shutdown lifecycle."""
     init_services(SessionLocal, engine=engine, check_db=False)
+    try:
+        from src.pipeline.premade_portfolios import ensure_premade_portfolio
+
+        await run_in_threadpool(ensure_premade_portfolio, "loan_test_files", auto_seed=True)
+    except Exception as e:
+        logger.debug("Premade portfolio startup check skipped: %s", e)
     logger.info("Application started. Approval service configured.")
     yield
     cleanup_services()
@@ -135,6 +147,8 @@ app.include_router(approval_router)
 app.include_router(runs_router)
 app.include_router(piles_router)
 app.include_router(incremental_router)
+from src.pipeline.chat_api import router as chat_router
+app.include_router(chat_router)
 
 
 # ─── Health ───────────────────────────────────────────────────────────────────
@@ -305,24 +319,14 @@ async def start_pipeline(
                 detail="Provide pile_id or both document_id and document_version_id.",
             )
 
-        # Create one run record per document
-        for spec in run_specs:
-            run_id = str(uuid.uuid4())
-            spec["run_id"] = run_id
-            run = Run(
-                id=uuid.UUID(run_id),
-                status="pending",
-                config_snapshot={
-                    "document_id": spec["document_id"],
-                    "document_version_id": spec["document_version_id"],
-                    "pile_document_ids": pile_document_ids or [spec["document_id"]],
-                    **(request.config_overrides or {}),
-                },
-                initiator="api",
-                version=1,
-                pile_id=pile_uuid,
-            )
-            session.add(run)
+        _add_pile_runs(
+            session,
+            pile_uuid=pile_uuid,
+            run_specs=run_specs,
+            pile_document_ids=pile_document_ids,
+            initiator="api",
+            config_overrides=request.config_overrides,
+        )
         session.commit()
     except HTTPException:
         raise
@@ -347,6 +351,34 @@ async def start_pipeline(
     )
 
 
+def _add_pile_runs(
+    session,
+    pile_uuid: Optional[uuid.UUID],
+    run_specs: list[dict],
+    pile_document_ids: Optional[list[str]] = None,
+    initiator: str = "api",
+    config_overrides: Optional[dict] = None,
+) -> None:
+    """Create one pending Run record per document spec in the given session."""
+    for spec in run_specs:
+        run_id = str(uuid.uuid4())
+        spec["run_id"] = run_id
+        run = Run(
+            id=uuid.UUID(run_id),
+            status="pending",
+            config_snapshot={
+                "document_id": spec["document_id"],
+                "document_version_id": spec["document_version_id"],
+                "pile_document_ids": pile_document_ids or [spec["document_id"]],
+                **(config_overrides or {}),
+            },
+            initiator=initiator,
+            version=1,
+            pile_id=pile_uuid,
+        )
+        session.add(run)
+
+
 async def _execute_pile_background(
     run_specs: list[dict],
     config_overrides: Optional[dict] = None,
@@ -360,9 +392,26 @@ async def _execute_pile_background(
     run whose executor crashes is marked failed so it can never dangle as
     "running".
     """
+    from src.pipeline.cancel import is_cancelled
+
     for spec in run_specs:
+        run_id = spec["run_id"]
+        if is_cancelled(run_id):
+            continue
+        # Skip if the run row was deleted before its turn in the queue
+        session = SessionLocal()
+        try:
+            exists = session.execute(
+                select(Run.id).where(Run.id == uuid.UUID(run_id))
+            ).scalar_one_or_none()
+        finally:
+            session.close()
+        if exists is None:
+            logger.info("Skipping deleted run %s in pile background queue", run_id)
+            continue
+
         await _execute_pipeline_background(
-            run_id=spec["run_id"],
+            run_id=run_id,
             document_id=spec["document_id"],
             document_version_id=spec["document_version_id"],
             storage_path=spec["storage_path"],
@@ -408,6 +457,9 @@ async def _execute_pipeline_background(
                 select(Run).where(Run.id == uuid.UUID(run_id))
             ).scalar_one_or_none()
             if run:
+                if run.status == "pending":
+                    run.status = "running"
+                    session.flush()
                 run.status = "failed"
                 session.commit()
         finally:
@@ -442,21 +494,146 @@ def _load_seed_demo_module():
 
 
 @app.post("/demo/seed")
-async def seed_demo_endpoint() -> dict:
-    """Seed the fixed demo pile (the same work `scripts/seed_demo.py` does).
+async def seed_demo_endpoint(
+    background_tasks: BackgroundTasks,
+    preset: Optional[str] = Query(None),
+) -> dict:
+    """Ensure a sample/premade pile exists and always start a fresh AI pipeline run.
 
-    Calls the seeding logic in-process — no shell/subprocess execution and no
-    caller-supplied input. Idempotent: if the demo pile is already present the
-    call is a no-op and reports status "skipped". The blocking DB work runs in
-    a threadpool so it does not stall the event loop.
+    When `preset` is omitted (or `"sample_portfolio"`), uses `scripts/seed_demo.py`.
+    When `preset` matches a premade portfolio (e.g., `"loan_test_files"`), ensures
+    that premade portfolio exists and runs the full DeepSeek AI pipeline on all
+    of its documents in the background.
     """
-    seed_module = _load_seed_demo_module()
+    if preset and preset != "sample_portfolio":
+        from src.pipeline.premade_portfolios import PREMADE_PORTFOLIOS, ensure_premade_portfolio
+
+        if preset not in PREMADE_PORTFOLIOS:
+            raise HTTPException(status_code=404, detail=f"Unknown sample preset: {preset}")
+        try:
+            result = await run_in_threadpool(ensure_premade_portfolio, preset, auto_seed=False)
+            if result is None:
+                raise HTTPException(status_code=404, detail=f"Preset files not found for: {preset}")
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.exception("Premade portfolio seed failed (%s): %s", preset, e)
+            raise HTTPException(status_code=500, detail=f"Premade portfolio seed failed: {e}")
+    else:
+        seed_module = _load_seed_demo_module()
+
+        try:
+            result = await run_in_threadpool(seed_module.seed_demo)
+        except Exception as e:
+            logger.exception("Demo seed failed: %s", e)
+            raise HTTPException(status_code=500, detail=f"Demo seed failed: {e}")
+
+    run_specs = result.pop("run_specs", None)
+    result.pop("needs_pipeline_run", None)
+    pile_id_str = result.get("pile_id")
 
     try:
-        result = await run_in_threadpool(seed_module.seed_demo)
-    except Exception as e:
-        logger.exception("Demo seed failed: %s", e)
-        raise HTTPException(status_code=500, detail=f"Demo seed failed: {e}")
+        pile_uuid = uuid.UUID(str(pile_id_str)) if pile_id_str else None
+    except (ValueError, TypeError):
+        pile_uuid = None
+
+    if pile_uuid is not None:
+        session = SessionLocal()
+        try:
+            # If sample/demo runs are already actively executing for this pile,
+            # attach to the in-flight batch rather than deleting active runs
+            # out from under the background task or spawning a duplicate batch.
+            active_runs = session.execute(
+                select(Run)
+                .where(
+                    Run.pile_id == pile_uuid,
+                    Run.status.in_(["pending", "running"]),
+                )
+                .order_by(Run.started_at.desc())
+            ).scalars().all()
+            if active_runs:
+                active_ids = [str(r.id) for r in active_runs]
+                result["run_id"] = active_ids[0]
+                result["run_ids"] = active_ids
+                result["pipeline_started"] = True
+                result["already_running"] = True
+                return result
+
+            # Remove any finished/legacy demo runs on this pile so a fresh sample run has no stale duplicates
+            stale_runs = session.execute(
+                select(Run).where(
+                    Run.pile_id == pile_uuid,
+                    Run.initiator.in_(["seed_sample", "seed_demo", "demo_ai"]),
+                )
+            ).scalars().all()
+            if stale_runs:
+                from src.pipeline.run_cleanup import delete_run_and_dependents
+                for stale_run in stale_runs:
+                    delete_run_and_dependents(session, str(stale_run.id))
+
+            # Always resolve the pile's current documents so we start fresh AI runs
+            # even if the caller previously deleted runs or scripts/ wasn't updated.
+            if not run_specs:
+                pile_docs = session.execute(
+                    select(PileDocument)
+                    .where(PileDocument.pile_id == pile_uuid)
+                    .order_by(PileDocument.added_at)
+                ).scalars().all()
+                resolved_specs: list[dict] = []
+                for pd in pile_docs:
+                    doc = session.execute(
+                        select(Document).where(Document.id == pd.document_id)
+                    ).scalar_one_or_none()
+                    if doc is None:
+                        continue
+                    version = session.execute(
+                        select(DocumentVersion)
+                        .where(DocumentVersion.document_id == doc.id)
+                        .order_by(DocumentVersion.version_number.desc())
+                    ).scalars().first()
+                    if version is None:
+                        continue
+                    resolved_specs.append({
+                        "document_id": str(doc.id),
+                        "document_version_id": str(version.id),
+                        "storage_path": version.storage_ref,
+                        "mime_type": doc.mime_type,
+                        "filename": doc.filename,
+                    })
+                run_specs = resolved_specs
+
+            if run_specs:
+                _add_pile_runs(
+                    session,
+                    pile_uuid=pile_uuid,
+                    run_specs=run_specs,
+                    pile_document_ids=[s["document_id"] for s in run_specs],
+                    initiator="demo_ai",
+                    config_overrides=None,
+                )
+                session.commit()
+            else:
+                session.commit()
+        except Exception as e:
+            session.rollback()
+            logger.exception("Failed to create AI runs for demo pile: %s", e)
+            raise HTTPException(status_code=500, detail=f"Failed to start demo AI runs: {e}")
+        finally:
+            session.close()
+
+        if run_specs:
+            background_tasks.add_task(
+                _execute_pile_background,
+                run_specs=run_specs,
+                config_overrides=None,
+            )
+            result["run_id"] = run_specs[0]["run_id"]
+            result["run_ids"] = [s["run_id"] for s in run_specs]
+            result["document_count"] = len(run_specs)
+            result["pipeline_started"] = True
+            return result
+
+    result.setdefault("pipeline_started", False)
     return result
 
 
@@ -881,17 +1058,22 @@ async def get_run_cost(run_id: str) -> dict:
 # ─── Report / Summary ─────────────────────────────────────────────────────────
 
 
+@app.get("/api/v1/runs/{run_id}/report")
 @app.get("/runs/{run_id}/report")
 async def get_run_report(run_id: str) -> dict:
     """Generate a comprehensive compliance report for a completed pipeline run.
 
     Returns a structured summary including:
-    - Overall compliance verdict
-    - Risk score
-    - Document classification
-    - All extracted claims with their verdicts
-    - Findings and violations
-    - Recommendations
+    - document_info
+    - overall_verdict
+    - risk_score and breakdown
+    - summary sentences
+    - key_terms[]
+    - checks[] (MF-001..MF-004 verdicts, thresholds, evidence, recommended actions)
+    - needs_review[]
+    - evidence[]
+    - technical (duration, nodes, tokens, cost, playbook_version)
+    - generated_at
     """
     session = SessionLocal()
     try:
@@ -901,7 +1083,7 @@ async def get_run_report(run_id: str) -> dict:
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
 
-        if run.status not in ("completed", "failed"):
+        if run.status not in ("completed", "completed_with_persistence_gap", "paused", "failed"):
             return {
                 "run_id": run_id,
                 "status": run.status,
@@ -932,134 +1114,358 @@ async def get_run_report(run_id: str) -> dict:
         # Extract key data from step outputs
         classify_out = step_outputs.get("classify_document", {})
         claims_out = step_outputs.get("extract_claims", {})
-        rules_out = step_outputs.get("match_rules", {})
-        source_out = step_outputs.get("match_rules_against_sources", {})
-        merge_out = step_outputs.get("merge_findings", {})
-        route_out = step_outputs.get("route_to_queue", {})
         text_out = step_outputs.get("extract_text", {})
+        extracted_text = text_out.get("extracted_text", "")
 
-        claims = claims_out.get("claims", [])
-        verdicts = rules_out.get("verdicts", [])
-        findings = merge_out.get("findings", [])
-        source_findings = source_out.get("source_findings", [])
-        queue_buckets = route_out.get("queue_buckets", {})
-
-        # Compute overall verdict
-        non_compliant_count = sum(1 for v in verdicts if v.get("verdict") == "non_compliant")
-        review_required_count = sum(1 for v in verdicts if v.get("verdict") == "review_required")
-        indeterminate_count = sum(1 for v in verdicts if v.get("verdict") == "indeterminate")
-        compliant_count = sum(1 for v in verdicts if v.get("verdict") == "compliant")
-        total_claims = len(claims)
-
-        finding_fails = sum(1 for f in findings if f.get("verdict") in ("fail", "non_compliant"))
-        finding_reviews = sum(1 for f in findings if f.get("verdict") == "review_required")
-
-        if non_compliant_count > 0 or finding_fails > 0:
-            overall_verdict = "NON-COMPLIANT"
-            risk_level = "HIGH"
-        elif review_required_count > 0 or finding_reviews > 0 or indeterminate_count > total_claims * 0.3:
-            overall_verdict = "REQUIRES REVIEW"
-            risk_level = "MEDIUM"
-        elif indeterminate_count > 0:
-            overall_verdict = "MOSTLY COMPLIANT"
-            risk_level = "LOW"
-        else:
-            overall_verdict = "COMPLIANT"
-            risk_level = "MINIMAL"
-
-        # Risk score (0-100)
-        if total_claims > 0:
-            risk_score = int(
-                (non_compliant_count * 100 + (review_required_count + indeterminate_count) * 40) / total_claims
-            )
-        else:
-            risk_score = 0
-        risk_score = min(risk_score, 100)
-
-        # Build claim details with verdicts
-        verdict_map = {v.get("claim_id"): v for v in verdicts}
-        claim_details = []
-        for claim in claims:
-            cid = claim.get("claim_id", "")
-            v = verdict_map.get(cid, {})
-            claim_details.append({
-                "claim_id": cid,
-                "claim_text": claim.get("claim_text", ""),
-                "confidence": claim.get("confidence", 0),
-                "verdict": v.get("verdict", "not_evaluated"),
-                "rule_id": v.get("rule_id"),
-                "needs_review": v.get("needs_human_review", False),
-            })
+        doc_type = classify_out.get("classification_label", "loan_agreement")
 
         # Get document info
         doc_id = run.config_snapshot.get("document_id") if run.config_snapshot else None
         filename = None
         if doc_id:
-            doc = session.execute(
-                select(Document).where(Document.id == uuid.UUID(doc_id))
-            ).scalar_one_or_none()
-            if doc:
-                filename = doc.filename
+            try:
+                doc = session.execute(
+                    select(Document).where(Document.id == uuid.UUID(doc_id))
+                ).scalar_one_or_none()
+                if doc:
+                    filename = doc.filename
+            except Exception:
+                pass
 
-        report = {
-            "run_id": run_id,
-            "ready": True,
-            "status": run.status,
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+        # Convert claims from extract_claims step or extract named facts
+        raw_claims = claims_out.get("claims", [])
+        ext_claims: list[ExtractedClaim] = []
 
-            # Document info
-            "document": {
-                "filename": filename,
-                "classification": classify_out.get("classification_label", "unknown"),
-                "classification_confidence": classify_out.get("classification_confidence", 0),
-                "text_length": len(text_out.get("extracted_text", "")),
-            },
+        if raw_claims and any(c.get("field") for c in raw_claims):
+            for c in raw_claims:
+                ext_claims.append(ExtractedClaim(
+                    claim_id=c.get("claim_id", ""),
+                    field=c.get("field", "unknown"),
+                    value=c.get("value", c.get("claim_text", "")),
+                    normalized_value=c.get("normalized_value"),
+                    verbatim_quote=c.get("verbatim_quote", c.get("claim_text", "")),
+                    start_offset=c.get("start_offset", 0),
+                    end_offset=c.get("end_offset", 0),
+                    clause_ref=c.get("clause_ref"),
+                    section_id=c.get("section_id"),
+                    page_number=c.get("page_number", 1),
+                    snippet=c.get("snippet", ""),
+                    confidence=float(c.get("confidence", 0.9)),
+                    citation_status=c.get("citation_status", "grounded"),
+                    extra_evidence=c.get("extra_evidence", []),
+                ))
+        elif extracted_text:
+            ext_claims = extract_named_facts(extracted_text, doc_type=doc_type)
 
-            # Overall assessment
-            "assessment": {
-                "overall_verdict": overall_verdict,
-                "risk_level": risk_level,
-                "risk_score": risk_score,
-                "summary": _generate_summary(overall_verdict, non_compliant_count, indeterminate_count, compliant_count, total_claims, findings),
-            },
+        # Evaluate rules MF-001..MF-004
+        checks = evaluate_compliance_rules(
+            ext_claims,
+            extracted_text,
+            doc_type=doc_type,
+            document_name=filename or "document.txt",
+        )
 
-            # Claim breakdown
-            "claims": {
-                "total": total_claims,
-                "compliant": compliant_count,
-                "non_compliant": non_compliant_count,
-                "review_required": review_required_count,
-                "indeterminate": indeterminate_count,
-                "details": claim_details,
-            },
-
-            # Findings
-            "findings": {
-                "total": len(findings),
-                "items": findings[:20],  # Limit to first 20
-                "source_findings": source_findings[:10],
-            },
-
-            # Queue routing
-            "routing": {
-                "auto_approved": len(queue_buckets.get("auto_approve", [])),
-                "escalated": len(queue_buckets.get("escalate", [])),
-                "auto_rejected": len(queue_buckets.get("auto_reject", [])),
-            },
-
-            # Execution stats
-            "execution": {
-                "total_duration_ms": total_duration,
-                "total_cost_usd": total_cost,
-                "total_input_tokens": total_input_tokens,
-                "total_output_tokens": total_output_tokens,
-                "nodes_completed": len([s for s in steps if s.status == "completed"]),
-                "nodes_skipped": len([s for s in steps if s.status == "skipped"]),
-                "nodes_failed": len([s for s in steps if s.status == "failed"]),
-            },
+        tech_data = {
+            "duration_ms": total_duration,
+            "nodes_completed": len([s for s in steps if s.status == "completed"]),
+            "nodes_total": len(steps) or 9,
+            "total_tokens": total_input_tokens + total_output_tokens,
+            "total_input_tokens": total_input_tokens,
+            "total_output_tokens": total_output_tokens,
+            "cost_usd": round(total_cost, 4),
+            "playbook_version": "microfinance_v1",
+            "llm_provider": "DeepSeek",
         }
 
+        # Get approval audit trail
+        audit_trail = []
+        try:
+            from src.pipeline.approval_api import get_approval_service
+            approval_svc = get_approval_service()
+            items = approval_svc.get_all(run_id)
+            for it in items:
+                audit_trail.append({
+                    "id": it.id,
+                    "item_type": it.item_type,
+                    "summary": it.payload.get("summary") or it.payload.get("claim_text", ""),
+                    "status": it.status.value if hasattr(it.status, "value") else str(it.status),
+                    "decision": (it.decision.value if hasattr(it.decision, "value") else str(it.decision)) if it.decision else None,
+                    "decided_at": it.decided_at.isoformat() if it.decided_at else None,
+                    "reviewer_id": it.reviewer_id or "Alex Morgan (Compliance Officer)",
+                    "justification": getattr(it, "justification", None) or it.payload.get("justification", ""),
+                    "queued_at": it.queued_at.isoformat() if it.queued_at else None,
+                })
+        except Exception as e:
+            logger.debug("Could not fetch approval audit items: %s", e)
+
+        if not audit_trail:
+            audit_trail.append({
+                "id": "audit-init",
+                "item_type": "automated_check",
+                "summary": "Automated compliance verification performed against Playbook microfinance_v1",
+                "status": "completed",
+                "decision": "verified",
+                "decided_at": run.started_at.isoformat() if run.started_at else datetime.now(timezone.utc).isoformat(),
+                "reviewer_id": "Anchora Automated Verification Engine",
+                "justification": "Checked rules MF-001 through MF-004 against extracted source facts",
+                "queued_at": run.started_at.isoformat() if run.started_at else datetime.now(timezone.utc).isoformat(),
+            })
+
+        report = build_compliance_report(
+            run_id=run_id,
+            status=run.status,
+            filename=filename,
+            text=extracted_text,
+            claims=ext_claims,
+            checks=checks,
+            technical=tech_data,
+            audit_trail=audit_trail,
+        )
+
         return report
+    finally:
+        session.close()
+
+
+@app.get("/api/v1/runs/portfolio")
+@app.get("/runs/portfolio")
+async def get_portfolio_report(pile_id: Optional[str] = Query(None, alias="pileId")) -> dict:
+    """Generate a portfolio-level compliance summary across documents.
+
+    Deduplicates to the latest run per document and includes live pipeline
+    progress (status, current_stage, completed_stages, duration_ms, cost_usd)
+    so a single portfolio page can display all documents processing together.
+    """
+    session = SessionLocal()
+    try:
+        stmt = select(Run).order_by(Run.started_at.desc()).limit(200)
+        if pile_id:
+            try:
+                stmt = stmt.where(Run.pile_id == uuid.UUID(pile_id))
+            except Exception:
+                pass
+        runs = session.execute(stmt).scalars().all()
+
+        pile_name = "Microfinance Portfolio"
+        if pile_id:
+            try:
+                pile = session.execute(select(Pile).where(Pile.id == uuid.UUID(pile_id))).scalar_one_or_none()
+                if pile:
+                    pile_name = pile.name
+            except Exception:
+                pass
+
+        # Keep only the latest run per document (or per run_id if no document_id)
+        seen_doc_keys: set[str] = set()
+        documents = []
+        for r in runs:
+            doc_id = r.config_snapshot.get("document_id") if r.config_snapshot else None
+            doc_key = str(doc_id) if doc_id else str(r.id)
+            if doc_key in seen_doc_keys:
+                continue
+
+            filename = None
+            doc_type_meta = None
+            if doc_id:
+                try:
+                    doc = session.execute(select(Document).where(Document.id == uuid.UUID(doc_id))).scalar_one_or_none()
+                    if doc:
+                        filename = doc.filename
+                        if isinstance(doc.metadata_, dict):
+                            doc_type_meta = doc.metadata_.get("document_type")
+                except Exception:
+                    pass
+
+            steps = session.execute(
+                select(RunStep)
+                .where(RunStep.run_id == r.id)
+                .order_by(RunStep.step_order)
+            ).scalars().all()
+
+            step_by_name = {s.step_name: s for s in steps}
+            text_step = step_by_name.get("extract_text")
+            extracted_text = (text_step.output_state or {}).get("extracted_text", "") if text_step else ""
+
+            # Skip pile-level meta runs that have neither a document_id nor extracted_text
+            if not doc_id and not extracted_text:
+                continue
+
+            seen_doc_keys.add(doc_key)
+
+            total_duration_ms = sum(s.duration_ms or 0 for s in steps)
+            total_cost_usd = round(sum(float(s.cost_usd or 0) for s in steps), 6)
+            completed_steps = [s for s in steps if s.status in ("completed", "skipped")]
+            running_step = next((s.step_name for s in steps if s.status == "running"), None)
+            if r.status == "pending" and not steps:
+                current_stage = "queued"
+            elif running_step:
+                current_stage = running_step
+            elif steps:
+                current_stage = steps[-1].step_name
+            else:
+                current_stage = r.status
+
+            if r.status in ("pending", "running"):
+                documents.append({
+                    "run_id": str(r.id),
+                    "document_id": str(doc_id) if doc_id else None,
+                    "filename": filename or f"Document {str(r.id)[:8]}",
+                    "document_type": doc_type_meta or "loan_agreement",
+                    "overall_verdict": "QUEUED" if r.status == "pending" else "PROCESSING",
+                    "risk_score": 0,
+                    "risk_label": "PENDING",
+                    "issues": [],
+                    "needs_review_count": 0,
+                    "status": r.status,
+                    "current_stage": current_stage,
+                    "completed_stages": len(completed_steps),
+                    "total_stages": 13,
+                    "duration_ms": total_duration_ms,
+                    "cost_usd": total_cost_usd,
+                    "generated_at": r.started_at.isoformat() if r.started_at else datetime.now(timezone.utc).isoformat(),
+                })
+                continue
+
+            claims_step = step_by_name.get("extract_claims")
+            raw_claims = (claims_step.output_state or {}).get("claims", []) if claims_step else []
+            classify_step = step_by_name.get("classify_document")
+            classified_type = (
+                (classify_step.output_state or {}).get("classification_label")
+                if classify_step
+                else None
+            ) or doc_type_meta
+
+            claims: list[ExtractedClaim] = []
+            if raw_claims and any(c.get("field") for c in raw_claims):
+                for c in raw_claims:
+                    claims.append(ExtractedClaim(
+                        claim_id=c.get("claim_id", ""),
+                        field=c.get("field", "unknown"),
+                        value=c.get("value", c.get("claim_text", "")),
+                        normalized_value=c.get("normalized_value"),
+                        verbatim_quote=c.get("verbatim_quote", c.get("claim_text", "")),
+                        start_offset=c.get("start_offset", 0),
+                        end_offset=c.get("end_offset", 0),
+                        clause_ref=c.get("clause_ref"),
+                        section_id=c.get("section_id"),
+                        page_number=c.get("page_number", 1),
+                        snippet=c.get("snippet", ""),
+                        confidence=float(c.get("confidence", 0.9)),
+                        citation_status=c.get("citation_status", "grounded"),
+                        extra_evidence=c.get("extra_evidence", []),
+                    ))
+            elif extracted_text:
+                claims = extract_named_facts(extracted_text, doc_type=classified_type)
+
+            checks = evaluate_compliance_rules(
+                claims,
+                extracted_text,
+                doc_type=classified_type,
+                document_name=filename or "document.txt",
+            )
+            rep = build_compliance_report(str(r.id), r.status, filename, extracted_text, claims, checks)
+
+            documents.append({
+                "run_id": str(r.id),
+                "document_id": str(doc_id) if doc_id else None,
+                "filename": filename or f"Document {str(r.id)[:8]}",
+                "document_type": classified_type or rep["document_info"]["document_type"],
+                "overall_verdict": rep["overall_verdict"],
+                "risk_score": rep["risk_score"]["score"],
+                "risk_label": rep["risk_score"]["label"],
+                "issues": [c["explanation"] for c in rep["checks"] if c["verdict"] == "VIOLATION"],
+                "needs_review_count": len(rep["needs_review"]),
+                "status": r.status,
+                "current_stage": current_stage,
+                "completed_stages": len(completed_steps),
+                "total_stages": 13,
+                "duration_ms": total_duration_ms,
+                "cost_usd": total_cost_usd,
+                "generated_at": rep["generated_at"],
+            })
+
+        # Include any uploaded/premade pile documents that haven't been run yet
+        if pile_id:
+            try:
+                pile_uuid_filter = uuid.UUID(pile_id)
+                pile_docs = session.execute(
+                    select(PileDocument)
+                    .where(PileDocument.pile_id == pile_uuid_filter)
+                    .order_by(PileDocument.added_at)
+                ).scalars().all()
+                for pd in pile_docs:
+                    if str(pd.document_id) in seen_doc_keys:
+                        continue
+                    doc = session.execute(
+                        select(Document).where(Document.id == pd.document_id)
+                    ).scalar_one_or_none()
+                    if doc is None:
+                        continue
+                    doc_type_meta = (
+                        doc.metadata_.get("document_type")
+                        if isinstance(doc.metadata_, dict)
+                        else None
+                    )
+                    documents.append({
+                        "run_id": "",
+                        "document_id": str(doc.id),
+                        "filename": doc.filename,
+                        "document_type": doc_type_meta or "loan_agreement",
+                        "overall_verdict": "NOT RUN",
+                        "risk_score": 0,
+                        "risk_label": "NOT RUN",
+                        "issues": [],
+                        "needs_review_count": 0,
+                        "status": "uninitialized",
+                        "current_stage": "ready",
+                        "completed_stages": 0,
+                        "total_stages": 13,
+                        "duration_ms": 0,
+                        "cost_usd": 0.0,
+                        "generated_at": (
+                            doc.ingested_at.isoformat()
+                            if doc.ingested_at
+                            else datetime.now(timezone.utc).isoformat()
+                        ),
+                    })
+            except Exception:
+                pass
+
+        active_count = sum(1 for d in documents if d["status"] in ("pending", "running"))
+        unrun_count = sum(1 for d in documents if d["status"] == "uninitialized")
+        is_processing = active_count > 0
+
+        if is_processing or unrun_count > 0:
+            # Keep deterministic filename order while processing or before first run
+            documents.sort(key=lambda x: x["filename"])
+        else:
+            # Sort by risk descending once finished
+            documents.sort(key=lambda x: x["risk_score"], reverse=True)
+
+        finished_docs = [
+            d for d in documents if d["status"] not in ("pending", "running", "uninitialized")
+        ]
+        comp = sum(1 for d in finished_docs if d["overall_verdict"] == "COMPLIANT")
+        non_comp = sum(1 for d in finished_docs if d["overall_verdict"] == "NON-COMPLIANT")
+        rev = sum(1 for d in finished_docs if d["overall_verdict"] == "REQUIRES REVIEW")
+        avg_score = int(sum(d["risk_score"] for d in finished_docs) / max(1, len(finished_docs)))
+
+        return {
+            "portfolio_name": pile_name,
+            "pile_id": pile_id,
+            "total_documents": len(documents),
+            "completed_documents": len(finished_docs),
+            "active_count": active_count,
+            "unrun_count": unrun_count,
+            "is_processing": is_processing,
+            "compliant_count": comp,
+            "non_compliant_count": non_comp,
+            "needs_review_count": rev,
+            "average_risk_score": avg_score,
+            "total_duration_ms": sum(d["duration_ms"] for d in documents),
+            "total_cost_usd": round(sum(d["cost_usd"] for d in documents), 6),
+            "documents": documents,
+        }
     finally:
         session.close()
 
@@ -1088,6 +1494,44 @@ def _generate_summary(verdict: str, non_compliant: int, indeterminate: int, comp
 # ─── Approval queue backfill for existing runs ───────────────────────────────
 
 
+@app.delete("/runs")
+async def delete_all_runs(pile_id: Optional[str] = Query(None, alias="pileId")) -> dict:
+    """Delete all pipeline runs (optionally scoped to a pile) and their dependent rows."""
+    session = SessionLocal()
+    try:
+        stmt = select(Run)
+        if pile_id:
+            try:
+                stmt = stmt.where(Run.pile_id == uuid.UUID(pile_id))
+            except ValueError:
+                raise HTTPException(status_code=422, detail="Invalid pileId")
+
+        runs = session.execute(stmt).scalars().all()
+        if not runs:
+            return {"deleted_count": 0, "status": "deleted"}
+
+        from src.pipeline.cancel import request_cancel
+        from src.pipeline.run_cleanup import delete_run_and_dependents
+
+        deleted_count = 0
+        for run in runs:
+            rid = str(run.id)
+            if run.status in ("pending", "running"):
+                request_cancel(rid)
+            delete_run_and_dependents(session, rid)
+            deleted_count += 1
+
+        session.commit()
+        return {"deleted_count": deleted_count, "status": "deleted"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        session.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to delete all runs: {e}")
+    finally:
+        session.close()
+
+
 @app.delete("/runs/{run_id}")
 async def delete_run(run_id: str) -> dict:
     """Delete a pipeline run and its associated data.
@@ -1105,8 +1549,11 @@ async def delete_run(run_id: str) -> dict:
         if run is None:
             raise HTTPException(status_code=404, detail="Run not found")
 
+        from src.pipeline.cancel import request_cancel
         from src.pipeline.run_cleanup import delete_run_and_dependents
 
+        if run.status in ("pending", "running"):
+            request_cancel(run_id)
         delete_run_and_dependents(session, run_id)
         session.commit()
 

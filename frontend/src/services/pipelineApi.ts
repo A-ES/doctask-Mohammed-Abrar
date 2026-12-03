@@ -14,6 +14,7 @@ export interface UploadResponse {
 
 export interface StartPipelineResponse {
   run_id: string;
+  run_ids?: string[];
   status: string;
 }
 
@@ -444,7 +445,9 @@ export interface SeedDemoResponse {
   status: 'seeded' | 'skipped';
   reason?: string;
   pile_id?: string;
-  run_id?: string;
+  run_id?: string | null;
+  run_ids?: string[];
+  pipeline_started?: boolean;
   document_count?: number;
   conflicts?: Array<{
     field_name: string;
@@ -459,8 +462,11 @@ export interface SeedDemoResponse {
  * in-process on the backend). Idempotent — returns status "skipped" if the
  * demo pile already exists.
  */
-export async function seedDemo(): Promise<SeedDemoResponse> {
-  const response = await fetch(`${BASE_URL}/demo/seed`, { method: 'POST' });
+export async function seedDemo(preset?: string): Promise<SeedDemoResponse> {
+  const url = preset
+    ? `${BASE_URL}/demo/seed?preset=${encodeURIComponent(preset)}`
+    : `${BASE_URL}/demo/seed`;
+  const response = await fetch(url, { method: 'POST' });
   if (!response.ok) {
     const error = await response.json().catch(() => ({ detail: 'Failed to seed demo' }));
     throw new Error(error.detail || `Seed demo failed: ${response.status}`);
@@ -608,4 +614,21 @@ export async function deleteRun(runId: string): Promise<void> {
     const error = await response.json().catch(() => ({ detail: 'Delete failed' }));
     throw new Error(error.detail || `Delete run failed: ${response.status}`);
   }
+}
+
+/**
+ * Delete all pipeline runs (optionally scoped to a portfolio/pile).
+ */
+export async function deleteAllRuns(
+  pileId?: string,
+): Promise<{ deleted_count: number; status: string }> {
+  const url = pileId
+    ? `${BASE_URL}/runs?pileId=${encodeURIComponent(pileId)}`
+    : `${BASE_URL}/runs`;
+  const response = await fetch(url, { method: 'DELETE' });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: 'Delete all failed' }));
+    throw new Error(error.detail || `Delete all runs failed: ${response.status}`);
+  }
+  return response.json();
 }

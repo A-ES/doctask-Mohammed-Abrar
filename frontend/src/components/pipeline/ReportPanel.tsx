@@ -359,6 +359,21 @@ export function ReportPanel({ runId, runStatus, onClose, open, onOpenApprovals }
 
               {/* ─── 5. Actions ────────────────────────────────────────── */}
               <div className="flex items-center gap-3 pt-2 pb-4">
+                <a
+                  href={`/reviews/${runId}/report`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-500 shadow-sm transition-colors"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                    <line x1="16" y1="13" x2="8" y2="13" />
+                    <line x1="16" y1="17" x2="8" y2="17" />
+                    <polyline points="10 9 9 9 8 9" />
+                  </svg>
+                  Open Full Audit Report ↗
+                </a>
                 {pendingCount > 0 && onOpenApprovals && (
                   <button
                     onClick={() => { onClose(); onOpenApprovals(); }}

@@ -26,6 +26,12 @@ class Pile(Base):
         primary_key=True,
         server_default=text("gen_random_uuid()"),
     )
+    org_id: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        server_default=text("'org_acme_financial'"),
+        default="org_acme_financial",
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'active'")

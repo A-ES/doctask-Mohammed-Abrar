@@ -6,7 +6,7 @@
  * Falls back to polling /runs/{run_id}/state every 2s when SSE is unavailable.
  * State diffing — only signals transitions when node statuses actually change.
  */
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { NodeStatus, EdgeDecision, PipelineRunState } from '@/types/pipeline';
 import { PIPELINE_NODES } from '@/types/pipeline';
 
@@ -335,20 +335,24 @@ export function usePipelineState(runId: string | null): DerivedPipelineView {
     };
   }, [runId, emitTransitions]);
 
-  // Derive current view
-  const nodeStatuses: Record<string, NodeStatus> = {};
-  const edgeDecisions: Record<string, EdgeDecision> = {};
+  // Derive current view (memoized on runState to avoid infinite re-render loops in consumers)
+  const { nodeStatuses, edgeDecisions } = useMemo(() => {
+    const statuses: Record<string, NodeStatus> = {};
+    const decisions: Record<string, EdgeDecision> = {};
 
-  if (runState) {
-    for (const node of PIPELINE_NODES) {
-      nodeStatuses[node] = deriveNodeStatus(node, runState);
+    if (runState) {
+      for (const node of PIPELINE_NODES) {
+        statuses[node] = deriveNodeStatus(node, runState);
+      }
+      Object.assign(decisions, deriveEdgeDecisions(runState));
+    } else {
+      for (const node of PIPELINE_NODES) {
+        statuses[node] = 'ready';
+      }
     }
-    Object.assign(edgeDecisions, deriveEdgeDecisions(runState));
-  } else {
-    for (const node of PIPELINE_NODES) {
-      nodeStatuses[node] = 'ready';
-    }
-  }
+
+    return { nodeStatuses: statuses, edgeDecisions: decisions };
+  }, [runState]);
 
   return { nodeStatuses, edgeDecisions, recentTransitions, runState, isPolling, error, connectionLost };
 }

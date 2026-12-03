@@ -26,15 +26,17 @@ export function TopBar({
   onResume,
 }: TopBarProps) {
   return (
-    <header className="sticky top-0 z-40 flex items-center justify-between gap-4 border-b border-white/[0.06] bg-white/[0.03] px-5 py-3 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4 border-b border-white/[0.06] bg-[#0c101d]/90 px-4 md:px-6 py-2.5 backdrop-blur-xl">
       {/* Left: selector + status */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 min-w-0">
         <RunSelector
           runs={runs}
           selectedRunId={selectedRunId}
           onSelectRun={onSelectRun}
         />
-        <StatusBadge status={runStatus} />
+        <div className="shrink-0">
+          <StatusBadge status={runStatus} />
+        </div>
         {onResume && (
           <ResumeButton
             canResume={canResume}
@@ -45,10 +47,10 @@ export function TopBar({
       </div>
 
       {/* Right: pipeline summary counts */}
-      <div className="hidden items-center gap-3 text-xs text-white/40 sm:flex">
-        <span className="uppercase tracking-wider">Pipeline</span>
+      <div className="hidden items-center gap-2.5 text-xs text-white/50 sm:flex shrink-0">
+        <span className="uppercase tracking-wider text-[11px] font-medium">Pipeline</span>
         <span className="h-3 w-px bg-white/10" aria-hidden="true" />
-        <span className="text-white/60 font-medium capitalize">{runStatus}</span>
+        <span className="text-white/80 font-medium capitalize">{runStatus}</span>
       </div>
     </header>
   );

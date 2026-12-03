@@ -49,7 +49,16 @@ DATABASE_URL = os.environ.get(
 # Directory holding the fixed demo documents (resolved relative to the
 # project root, not the current working directory, so `make seed` works
 # regardless of where it is invoked from).
+SAMPLE_PILE_DIR = Path(__file__).resolve().parent.parent / "samples" / "sample_portfolio"
 DEMO_PILE_DIR = Path(__file__).resolve().parent.parent / "samples" / "demo_pile"
+
+SAMPLE_DOCUMENTS: list[tuple[str, str]] = [
+    ("doc1_compliant_loan.txt", "loan_agreement"),
+    ("doc2_high_apr_loan.txt", "loan_agreement"),
+    ("doc3_undisclosed_fee_loan.txt", "loan_agreement"),
+    ("doc4_excess_late_penalty_loan.txt", "loan_agreement"),
+    ("doc5_amendment_rate_mismatch.txt", "repayment_statement"),
+]
 
 
 @dataclass
@@ -100,19 +109,24 @@ DEMO_DOCUMENTS: list[tuple[str, str]] = [
 
 
 def load_demo_pile() -> DemoPile:
-    """Load the 5 fixed demo documents and build the conflict manifest.
+    """Load the 5 fixed sample documents and build the conflict manifest.
 
-    Reads each file's raw bytes from samples/demo_pile/. Fails loudly if any
-    expected file is missing, so a broken checkout is caught before it
-    reaches the database.
+    Prefers the varied benchmark portfolio from samples/sample_portfolio/
+    (one fully compliant, one with APR 42%, one with undisclosed processing fee,
+    one with late penalty > 5%, one with amendment rate mismatch).
+    Falls back to samples/demo_pile/ if sample_portfolio is unavailable.
     """
     documents: list[DemoDocument] = []
-    for filename, doc_type in DEMO_DOCUMENTS:
-        path = DEMO_PILE_DIR / filename
+    use_sample_portfolio = SAMPLE_PILE_DIR.exists() and all((SAMPLE_PILE_DIR / fn).exists() for fn, _ in SAMPLE_DOCUMENTS)
+
+    target_dir = SAMPLE_PILE_DIR if use_sample_portfolio else DEMO_PILE_DIR
+    target_docs = SAMPLE_DOCUMENTS if use_sample_portfolio else DEMO_DOCUMENTS
+
+    for filename, doc_type in target_docs:
+        path = target_dir / filename
         if not path.exists():
             raise FileNotFoundError(
-                f"Fixed demo document not found: {path}. "
-                "Expected 5 files under samples/demo_pile/."
+                f"Fixed demo document not found: {path}."
             )
         documents.append(
             DemoDocument(
@@ -122,24 +136,48 @@ def load_demo_pile() -> DemoPile:
             )
         )
 
-    # Documented cross-document contradictions the reviewer should expect the
-    # pipeline to surface. These describe what is factually inconsistent
-    # between the fixed documents; they are printed by the seed as a preview
-    # of ground truth, not used to short-circuit any evaluation.
-    conflicts = [
-        DemoConflict(
-            field_name="interest_rate_applied_from_instalment_7",
-            expected_value="22.50% (per modification MOD-01)",
-            contradicting_value="26.00% (used to compute instalment 7 in repayment)",
-            repayment_filename="doc3_repayment_statement.txt",
-        ),
-        DemoConflict(
-            field_name="penal_charge_cap",
-            expected_value="<= 5% of overdue instalment (loan agreement Clause 6.2)",
-            contradicting_value="6.2% penal charge levied on instalment 7",
-            repayment_filename="doc3_repayment_statement.txt",
-        ),
-    ]
+    if use_sample_portfolio:
+        conflicts = [
+            DemoConflict(
+                field_name="annual_percentage_rate",
+                expected_value="<= 36.00% (RBI statutory cap)",
+                contradicting_value="42.00% p.a. (44.10% APR)",
+                repayment_filename="doc2_high_apr_loan.txt",
+            ),
+            DemoConflict(
+                field_name="processing_fee_disclosure",
+                expected_value="Disclosed in borrower agreement prior to disbursement",
+                contradicting_value="Withheld from borrower agreement (internal voucher only)",
+                repayment_filename="doc3_undisclosed_fee_loan.txt",
+            ),
+            DemoConflict(
+                field_name="penal_charge_cap",
+                expected_value="<= 5% of overdue instalment (regulatory cap)",
+                contradicting_value="8.00% penal charge levied without 5% cap",
+                repayment_filename="doc4_excess_late_penalty_loan.txt",
+            ),
+            DemoConflict(
+                field_name="interest_rate_applied_on_instalment_7",
+                expected_value="22.00% (per modification MOD-2024-02)",
+                contradicting_value="26.00% (applied for computation on Instalment 7)",
+                repayment_filename="doc5_amendment_rate_mismatch.txt",
+            ),
+        ]
+    else:
+        conflicts = [
+            DemoConflict(
+                field_name="interest_rate_applied_from_instalment_7",
+                expected_value="22.50% (per modification MOD-01)",
+                contradicting_value="26.00% (used to compute instalment 7 in repayment)",
+                repayment_filename="doc3_repayment_statement.txt",
+            ),
+            DemoConflict(
+                field_name="penal_charge_cap",
+                expected_value="<= 5% of overdue instalment (loan agreement Clause 6.2)",
+                contradicting_value="6.2% penal charge levied on instalment 7",
+                repayment_filename="doc3_repayment_statement.txt",
+            ),
+        ]
 
     return DemoPile(documents=documents, manifest=DemoManifest(conflicts=conflicts))
 
@@ -191,6 +229,17 @@ def seed_demo() -> dict:
                 (str(DEMO_SEED),),
             )
             existing_refs = [row[0] for row in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT d.filename
+                FROM documents d
+                WHERE d.metadata->>'demo_seed' = %s
+                """,
+                (str(DEMO_SEED),),
+            )
+            seeded_filenames = {row[0] for row in cur.fetchall()}
+            expected_filenames = {doc.filename for doc in pile.documents}
+
             if existing_refs:
                 # Also check if the demo pile still exists and is active
                 cur.execute(
@@ -204,39 +253,99 @@ def seed_demo() -> dict:
                     (str(DEMO_SEED),),
                 )
                 active_pile_row = cur.fetchone()
-                if active_pile_row and all(Path(ref).exists() for ref in existing_refs):
+                if active_pile_row and all(Path(ref).exists() for ref in existing_refs) and seeded_filenames == expected_filenames:
                     active_pile_id = str(active_pile_row[0])
                     cur.execute(
                         """
-                        SELECT id
+                        SELECT id, initiator, config_snapshot
                         FROM runs
                         WHERE pile_id = %s
                         ORDER BY started_at DESC
-                        LIMIT 1
                         """,
                         (active_pile_id,),
                     )
-                    active_run_row = cur.fetchone()
-                    print(f"Demo pile already seeded ({len(existing_refs)} documents found). Skipping.")
+                    pile_runs = cur.fetchall()
+                    real_run_ids = [
+                        str(r[0])
+                        for r in pile_runs
+                        if r[1] not in ("seed_sample", "seed_demo")
+                        and isinstance(r[2], dict)
+                        and r[2].get("document_id")
+                    ]
+                    stale_fake_run_ids = [
+                        r[0]
+                        for r in pile_runs
+                        if r[1] in ("seed_sample", "seed_demo")
+                    ]
+                    if stale_fake_run_ids:
+                        _delete_runs_cascade(cur, stale_fake_run_ids)
+
+                    if real_run_ids:
+                        if stale_fake_run_ids:
+                            conn.commit()
+                        print(f"Demo pile already seeded with {len(real_run_ids)} AI run(s). Skipping.")
+                        return {
+                            "status": "skipped",
+                            "reason": "already_seeded",
+                            "pile_id": active_pile_id,
+                            "run_id": real_run_ids[0],
+                            "run_ids": real_run_ids,
+                            "document_count": len(existing_refs),
+                            "needs_pipeline_run": False,
+                        }
+
+                    # Existing demo pile only had legacy pre-seeded runs (or no runs yet):
+                    # build run_specs so the caller starts real AI pipeline runs.
+                    cur.execute(
+                        """
+                        SELECT d.id, dv.id, dv.storage_ref, d.mime_type, d.filename
+                        FROM pile_documents pd
+                        JOIN documents d ON d.id = pd.document_id
+                        JOIN LATERAL (
+                            SELECT id, storage_ref
+                            FROM document_versions
+                            WHERE document_id = d.id
+                            ORDER BY version_number DESC
+                            LIMIT 1
+                        ) dv ON TRUE
+                        WHERE pd.pile_id = %s
+                        ORDER BY pd.added_at
+                        """,
+                        (active_pile_id,),
+                    )
+                    run_specs = [
+                        {
+                            "document_id": str(row[0]),
+                            "document_version_id": str(row[1]),
+                            "storage_path": row[2],
+                            "mime_type": row[3],
+                            "filename": row[4],
+                        }
+                        for row in cur.fetchall()
+                    ]
+                    if stale_fake_run_ids:
+                        conn.commit()
+                    print(f"Demo pile present without AI runs; queued {len(run_specs)} document(s) for AI analysis.")
                     return {
-                        "status": "skipped",
-                        "reason": "already_seeded",
+                        "status": "seeded",
                         "pile_id": active_pile_id,
-                        "run_id": str(active_run_row[0]) if active_run_row else None,
-                        "document_count": len(existing_refs),
+                        "run_id": None,
+                        "document_count": len(run_specs),
+                        "needs_pipeline_run": True,
+                        "run_specs": run_specs,
                     }
                 print(
                     "Demo pile missing or archived. Purging stale demo data and re-seeding."
                 )
                 _purge_demo_data(cur)
 
-            run_id = str(uuid.uuid4())
             pile_id = str(uuid.uuid4())
             now = datetime.now(timezone.utc)
 
             UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
             # Create the demo pile
+            pile_name = "Sample Loan Portfolio" if (SAMPLE_PILE_DIR.exists() and all((SAMPLE_PILE_DIR / fn).exists() for fn, _ in SAMPLE_DOCUMENTS)) else "Demo Microfinance"
             cur.execute(
                 """
                 INSERT INTO piles (id, name, status, created_at, updated_at, metadata)
@@ -244,7 +353,7 @@ def seed_demo() -> dict:
                 """,
                 (
                     pile_id,
-                    "Demo Microfinance",
+                    pile_name,
                     "active",
                     now,
                     now,
@@ -254,6 +363,7 @@ def seed_demo() -> dict:
 
             # Insert documents and versions
             document_ids: list[str] = []
+            run_specs: list[dict] = []
             for doc in pile.documents:
                 doc_id = str(uuid.uuid4())
                 version_id = str(uuid.uuid4())
@@ -294,6 +404,13 @@ def seed_demo() -> dict:
                 )
 
                 document_ids.append(doc_id)
+                run_specs.append({
+                    "document_id": doc_id,
+                    "document_version_id": version_id,
+                    "storage_path": str(storage_path),
+                    "mime_type": "text/plain",
+                    "filename": doc.filename,
+                })
                 print(f"  + {doc.filename} ({doc.document_type}, stored at {storage_path})")
 
                 # Link document to pile
@@ -305,28 +422,11 @@ def seed_demo() -> dict:
                     (pile_id, doc_id, now),
                 )
 
-            # Create a pipeline run
-            cur.execute(
-                """
-                INSERT INTO runs (id, status, config_snapshot, started_at, initiator, version, pile_id)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    run_id,
-                    "pending",
-                    json.dumps({"playbook_id": "microfinance_v1", "pile_document_ids": document_ids}),
-                    now,
-                    "seed_demo",
-                    1,
-                    pile_id,
-                ),
-            )
-
             # Note: source_locations require claim_id (FK to claims table),
             # so ground-truth provenance is populated when the pipeline runs extraction.
 
         conn.commit()
-        print(f"\nDone. Run ID: {run_id}")
+        print(f"\nDone. Pile ID: {pile_id}")
         print(f"Documents: {len(document_ids)}")
         print(f"Conflicts embedded: {len(pile.manifest.conflicts)}")
         for c in pile.manifest.conflicts:
@@ -336,8 +436,10 @@ def seed_demo() -> dict:
         return {
             "status": "seeded",
             "pile_id": pile_id,
-            "run_id": run_id,
+            "run_id": None,
             "document_count": len(document_ids),
+            "needs_pipeline_run": True,
+            "run_specs": run_specs,
             "conflicts": [
                 {
                     "field_name": c.field_name,
@@ -363,6 +465,51 @@ def main() -> None:
     except Exception as e:
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
+
+
+def _delete_runs_cascade(cur, run_ids: list, version_ids: list | None = None) -> None:
+    """Delete runs and their dependent rows in RESTRICT-FK-safe order."""
+    if not run_ids:
+        return
+
+    cur.execute(
+        """
+        DELETE FROM decisions
+        WHERE approval_queue_id IN (
+            SELECT id FROM approval_queue WHERE run_id = ANY(%s::uuid[])
+        )
+        """,
+        (run_ids,),
+    )
+    cur.execute("DELETE FROM approval_queue WHERE run_id = ANY(%s::uuid[])", (run_ids,))
+    if version_ids:
+        cur.execute(
+            """
+            DELETE FROM source_locations
+            WHERE claim_id IN (
+                SELECT id FROM claims
+                WHERE run_id = ANY(%s::uuid[]) OR document_version_id = ANY(%s::uuid[])
+            )
+            """,
+            (run_ids, version_ids),
+        )
+        cur.execute(
+            "DELETE FROM claims WHERE run_id = ANY(%s::uuid[]) OR document_version_id = ANY(%s::uuid[])",
+            (run_ids, version_ids),
+        )
+    else:
+        cur.execute(
+            """
+            DELETE FROM source_locations
+            WHERE claim_id IN (
+                SELECT id FROM claims WHERE run_id = ANY(%s::uuid[])
+            )
+            """,
+            (run_ids,),
+        )
+        cur.execute("DELETE FROM claims WHERE run_id = ANY(%s::uuid[])", (run_ids,))
+    cur.execute("DELETE FROM run_steps WHERE run_id = ANY(%s::uuid[])", (run_ids,))
+    cur.execute("DELETE FROM runs WHERE id = ANY(%s::uuid[])", (run_ids,))
 
 
 def _purge_demo_data(cur) -> None:
@@ -408,37 +555,7 @@ def _purge_demo_data(cur) -> None:
 
     # Empty-list guards: Postgres cannot infer the type of an empty array
     # literal, so each scope is only deleted when it has members.
-    if run_ids:
-        # 1. Decisions on the demo runs' approval-queue entries
-        cur.execute(
-            """
-            DELETE FROM decisions
-            WHERE approval_queue_id IN (
-                SELECT id FROM approval_queue WHERE run_id = ANY(%s::uuid[])
-            )
-            """,
-            (run_ids,),
-        )
-        # 2. The demo runs' approval-queue entries
-        cur.execute("DELETE FROM approval_queue WHERE run_id = ANY(%s::uuid[])", (run_ids,))
-        # 3. Source locations of claims from demo runs or on demo versions
-        cur.execute(
-            """
-            DELETE FROM source_locations
-            WHERE claim_id IN (
-                SELECT id FROM claims
-                WHERE run_id = ANY(%s::uuid[]) OR document_version_id = ANY(%s::uuid[])
-            )
-            """,
-            (run_ids, version_ids),
-        )
-        # 4. The claims themselves
-        cur.execute(
-            "DELETE FROM claims WHERE run_id = ANY(%s::uuid[]) OR document_version_id = ANY(%s::uuid[])",
-            (run_ids, version_ids),
-        )
-        # 5. Run steps, then runs (deliverables cascade with runs)
-        cur.execute("DELETE FROM run_steps WHERE run_id = ANY(%s::uuid[])", (run_ids,))
+    _delete_runs_cascade(cur, run_ids, version_ids=version_ids)
     if version_ids:
         # Claims may exist on demo versions from runs outside the demo piles
         cur.execute(

@@ -26,10 +26,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
 import type { RunSummary } from "@/types/review";
+import { formatRunTitle } from "@/utils/runTitle";
 import {
   LayoutDashboard,
+  BarChart3,
   FileClock,
   MessagesSquare,
   ChevronsUpDown,
@@ -90,7 +91,7 @@ function ReviewSidebar({
                   src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=100&auto=format&fit=crop&q=80"
                   alt="Organization"
                 />
-                <AvatarFallback className="bg-indigo-600 text-[10px] text-white">O</AvatarFallback>
+                <AvatarFallback className="bg-indigo-600 text-[10px] text-white">A</AvatarFallback>
               </Avatar>
               {!collapsed && (
                 <div className="flex items-center gap-1.5 text-left min-w-0">
@@ -129,16 +130,28 @@ function ReviewSidebar({
       {/* ─── Primary Navigation ─── */}
       <div className="px-2 py-2 shrink-0 space-y-1 border-b border-white/[0.06]">
         <Link
-          to={selectedRunId ? `/pipeline?runId=${selectedRunId}` : "/pipeline"}
+          to="/"
           className={`flex h-8 items-center rounded-md px-2 transition ${
-            location.pathname.includes("/pipeline")
+            location.pathname === "/" || location.pathname.includes("/pipeline")
               ? "bg-indigo-500/15 text-indigo-300 font-medium"
               : "text-white/60 hover:bg-white/[0.05] hover:text-white/90"
           }`}
-          title="Pipeline Canvas"
+          title="Portfolios"
         >
           <LayoutDashboard className="h-4 w-4 shrink-0 text-indigo-400" />
-          {!collapsed && <span className="ml-2.5 text-xs">Pipeline</span>}
+          {!collapsed && <span className="ml-2.5 text-xs">Portfolios</span>}
+        </Link>
+        <Link
+          to="/demo"
+          className={`flex h-8 items-center rounded-md px-2 transition ${
+            location.pathname.includes("/demo") || location.pathname.includes("/app-1")
+              ? "bg-indigo-500/15 text-indigo-300 font-medium"
+              : "text-white/60 hover:bg-white/[0.05] hover:text-white/90"
+          }`}
+          title="App-1 Dashboard"
+        >
+          <BarChart3 className="h-4 w-4 shrink-0 text-indigo-400" />
+          {!collapsed && <span className="ml-2.5 text-xs">Analytics & Stats</span>}
         </Link>
         <Link
           to="/review"
@@ -147,25 +160,23 @@ function ReviewSidebar({
               ? "bg-indigo-500/15 text-indigo-300 font-medium"
               : "text-white/60 hover:bg-white/[0.05] hover:text-white/90"
           }`}
-          title="Document Review"
+          title="Review queue"
         >
           <FileClock className="h-4 w-4 shrink-0 text-sky-400" />
-          {!collapsed && <span className="ml-2.5 text-xs">Document Review</span>}
+          {!collapsed && <span className="ml-2.5 text-xs">Review queue</span>}
         </Link>
-        <div
-          className="flex h-8 items-center rounded-md px-2 text-white/60 hover:bg-white/[0.05] hover:text-white/90 transition cursor-pointer"
-          title="AI Assistant (Beta)"
+        <Link
+          to="/chat"
+          className={`flex h-8 items-center rounded-md px-2 transition ${
+            location.pathname.includes("/chat")
+              ? "bg-indigo-500/15 text-indigo-300 font-medium"
+              : "text-white/60 hover:bg-white/[0.05] hover:text-white/90"
+          }`}
+          title="Ask AI"
         >
           <MessagesSquare className="h-4 w-4 shrink-0 text-purple-400" />
-          {!collapsed && (
-            <div className="ml-2.5 flex items-center justify-between flex-1">
-              <span className="text-xs">Chat</span>
-              <Badge variant="outline" className="text-[9px] px-1 py-0 border-none bg-blue-500/15 text-blue-400 font-bold">
-                BETA
-              </Badge>
-            </div>
-          )}
-        </div>
+          {!collapsed && <span className="ml-2.5 text-xs">Ask AI</span>}
+        </Link>
       </div>
 
       {/* ─── Runs Quick Switcher ─── */}
@@ -203,10 +214,12 @@ function ReviewSidebar({
 
                   {runs.map((r) => {
                     const isActive = r.id === selectedRunId;
+                    const runTitle = formatRunTitle(r);
                     return (
                       <div
                         key={r.id}
                         onClick={() => onSelectRun(r.id)}
+                        title={runTitle}
                         className={`group rounded-lg border px-2.5 py-2 cursor-pointer transition-all duration-150 ${
                           isActive
                             ? "border-indigo-500/40 bg-indigo-500/[0.09] border-l-[3px] border-l-indigo-500"
@@ -229,10 +242,11 @@ function ReviewSidebar({
                             className={`text-xs font-medium truncate ${
                               isActive ? "text-white/95" : "text-white/60 group-hover:text-white/80"
                             }`}
+                            title={runTitle}
                           >
-                            Run {r.id.slice(0, 8)}
+                            {runTitle}
                           </span>
-                          <span className="ml-auto text-[10px] text-white/30 capitalize">
+                          <span className="ml-auto text-[10px] text-white/50 capitalize font-mono shrink-0">
                             {r.status}
                           </span>
                         </div>
@@ -266,13 +280,13 @@ function ReviewSidebar({
               <Avatar className="size-5 shrink-0 rounded-full">
                 <AvatarImage
                   src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"
-                  alt="Andrew Luo"
+                  alt="Alex Morgan"
                 />
-                <AvatarFallback className="bg-indigo-600 text-[10px] text-white">AL</AvatarFallback>
+                <AvatarFallback className="bg-indigo-600 text-[10px] text-white">AM</AvatarFallback>
               </Avatar>
               {!collapsed && (
                 <>
-                  <span className="text-xs font-medium text-left truncate flex-1">Andrew Luo</span>
+                  <span className="text-xs font-medium text-left truncate flex-1">Alex Morgan</span>
                   <ChevronsUpDown className="h-3.5 w-3.5 text-white/40 shrink-0" />
                 </>
               )}
@@ -283,13 +297,13 @@ function ReviewSidebar({
               <Avatar className="size-7 rounded-full">
                 <AvatarImage
                   src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"
-                  alt="Andrew Luo"
+                  alt="Alex Morgan"
                 />
-                <AvatarFallback className="bg-indigo-600 text-xs text-white">AL</AvatarFallback>
+                <AvatarFallback className="bg-indigo-600 text-xs text-white">AM</AvatarFallback>
               </Avatar>
               <div className="flex flex-col text-left min-w-0">
-                <span className="text-xs font-semibold text-white truncate">Andrew Luo</span>
-                <span className="text-[11px] text-white/50 truncate">andrew@usehindsight.com</span>
+                <span className="text-xs font-semibold text-white truncate">Alex Morgan</span>
+                <span className="text-[11px] text-white/50 truncate">Compliance Officer</span>
               </div>
             </div>
             <DropdownMenuSeparator className="bg-white/[0.08]" />

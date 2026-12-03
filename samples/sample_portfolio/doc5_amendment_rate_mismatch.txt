@@ -1,0 +1,42 @@
+ANNAPURNA MAHILA MICROFINANCE LIMITED
+Registered Office: 4th Floor, Shanti Towers, Station Road, Ahmednagar, Maharashtra - 414001
+CIN: U65990MH2016PLC159021 | RBI NBFC-MFI Registration No: N-13.01995
+
+LOAN ACCOUNT REPAYMENT STATEMENT (LOAN CARD)
+
+Loan Account No: AML-2024-5519
+Borrower Name: Smt. Rekha Bai
+Date of Statement: 15th November 2024
+Statement Period Covered: Instalment No. 1 (April 2024) to Instalment No. 8 (November 2024)
+
+1. LOAN SUMMARY AND AMENDMENT DETAILS
+
+1.1 Sanctioned Amount: INR 2,20,000
+1.2 Original Rate of Interest: 26.00% p.a. (reducing balance), effective from 15-Mar-2024
+1.3 Revised Rate of Interest: 22.00% p.a. (reducing balance), effective from Instalment No. 7 per Modification Agreement MOD-2024-02 dated 1-Oct-2024
+1.4 Tenure: 24 months
+1.5 Processing Fee: INR 2,200 (1.00% of Sanctioned Amount), disclosed and deducted at origination.
+
+2. TRANSACTION HISTORY AND REPAYMENT SCHEDULE
+
+Instalment No. | Due Date    | Payment Date | Amount Collected (INR) | Principal (INR) | Interest (INR) | Rate Applied for Computation | Penal Charge Levied (INR) | Mode of Collection | Closing Balance (INR)
+
+1  | 14-Apr-2024 | 14-Apr-2024 | 11,880 | 7,113 | 4,767 | 26.00% p.a. | 0   | NACH Auto-Debit | 2,12,887
+2  | 14-May-2024 | 14-May-2024 | 11,880 | 7,267 | 4,613 | 26.00% p.a. | 0   | NACH Auto-Debit | 2,05,620
+3  | 14-Jun-2024 | 14-Jun-2024 | 11,880 | 7,425 | 4,455 | 26.00% p.a. | 0   | NACH Auto-Debit | 1,98,195
+4  | 14-Jul-2024 | 14-Jul-2024 | 11,880 | 7,586 | 4,294 | 26.00% p.a. | 0   | NACH Auto-Debit | 1,90,609
+5  | 14-Aug-2024 | 14-Aug-2024 | 11,880 | 7,750 | 4,130 | 26.00% p.a. | 0   | NACH Auto-Debit | 1,82,859
+6  | 14-Sep-2024 | 14-Sep-2024 | 11,880 | 7,918 | 3,962 | 26.00% p.a. | 0   | NACH Auto-Debit | 1,74,941
+7  | 14-Oct-2024 | 21-Oct-2024 | 11,880 | 8,090 | 3,790 | 26.00% p.a. | 237 | Cash Collection | 1,66,851
+8  | 14-Nov-2024 | 14-Nov-2024 | 11,450 | 8,391 | 3,059 | 22.00% p.a. | 0   | NACH Auto-Debit | 1,58,460
+
+3. LATE CHARGE DISCLOSURE
+
+3.1 In the event of delayed payment, a penal charge of 2.00% per month is applicable.
+3.2 The penal charge shall in no circumstance exceed 5.00% of the overdue instalment, conforming to RBI norms.
+
+4. AUDIT NOTE REGARDING INSTALMENT 7:
+Instalment 7 computation erroneously applied the unamended rate of 26.00% p.a. instead of the agreed revised rate of 22.00% p.a. mandated by Modification Agreement MOD-2024-02.
+
+For queries regarding this statement, contact grievance@annapurnamfi.example.in.
+
